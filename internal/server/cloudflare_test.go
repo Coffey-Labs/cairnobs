@@ -109,13 +109,29 @@ func TestCloudflareTraffic(t *testing.T) {
 		zone("down.org", cloudflare.Traffic{Requests: 200, Errors: 120}),                                                                        // 60%
 		zone("attack.org", cloudflare.Traffic{Requests: 5000, Blocked: 900, BlockedDay: 960}),                                                   // usual 10 per 15 min
 		zone("noisy.org", cloudflare.Traffic{Requests: 5000, Blocked: 900, BlockedDay: 96 * 200}),                                               // always this busy
+		// usual 1000 per 15 min let through; 12000 now, mostly to git: a surge
+		zone("flood.org", cloudflare.Traffic{Requests: 12000, RequestsDay: 96 * 1000, Hosts: []cloudflare.HostCount{{Host: "git.flood.org", Count: 11000}}}),
+		zone("busy.org", cloudflare.Traffic{Requests: 4000, RequestsDay: 96 * 1000}),                                 // 4×: not yet
+		zone("small.org", cloudflare.Traffic{Requests: 2000, RequestsDay: 96 * 10}),                                  // 200× but under surge_min
+		zone("new.org", cloudflare.Traffic{Requests: 9000}),                                                          // no day before to compare
+		zone("held.org", cloudflare.Traffic{Requests: 12000, Blocked: 11000, RequestsDay: 96 * 1000, BlockedDay: 0}), // Cloudflare holds it back: blocks, not a surge
 	}})
 	conds := srv.cloudflareConditions(now)
-	if got, want := keys(conds), "warning:cloudflare/errors/warn.org critical:cloudflare/errors/down.org warning:cloudflare/blocks/attack.org"; got != want {
+	if got, want := keys(conds), "warning:cloudflare/errors/warn.org critical:cloudflare/errors/down.org warning:cloudflare/blocks/attack.org"+
+		" warning:cloudflare/surge/flood.org warning:cloudflare/blocks/held.org"; got != want {
 		t.Fatalf("\n got  %s\n want %s", got, want)
 	}
 	if !strings.Contains(conds[0].Detail, "most on git.warn.org (50)") || conds[0].Title != "warn.org: 6% of requests failing" {
 		t.Fatalf("detail: %+v", conds[0])
+	}
+	if c := conds[3]; c.Title != "flood.org traffic is 12× usual" || !strings.Contains(c.Detail, "12000 requests reached the origins") ||
+		!strings.Contains(c.Detail, "usually about 1000, most for git.flood.org (11000)") {
+		t.Fatalf("surge: %+v", c)
+	}
+	for f, want := range map[float64]string{12.4: "12×", 5: "5×", 5.26: "5.3×"} {
+		if got := times(f); got != want {
+			t.Errorf("times(%v) = %q, want %q", f, got, want)
+		}
 	}
 }
 

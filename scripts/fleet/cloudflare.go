@@ -191,7 +191,10 @@ func cfHandle(w http.ResponseWriter, r *http.Request) {
 			if z == "shop.example" && spellReplicaBehind.active(now) {
 				win = append(win, g(base*6/100, 503, "unknown", "checkout.shop.example"), g(base/100, 502, "unknown", z))
 			}
-			zs = append(zs, map[string]any{"zoneTag": id, "win": win, "day": []map[string]int{{"count": base / 400 * 96}}})
+			// The day before was the same, so no surge: about a quarter
+			// hour's worth, 96 times.
+			all := (base + base/20 + 3 + base/400) * 96
+			zs = append(zs, map[string]any{"zoneTag": id, "win": win, "day": []map[string]int{{"count": base / 400 * 96}}, "all": []map[string]int{{"count": all}}})
 		}
 		b, _ := json.Marshal(zs)
 		fmt.Fprintf(w, `{"data":{"viewer":{"zones":%s}},"errors":null}`, b)

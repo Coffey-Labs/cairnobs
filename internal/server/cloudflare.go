@@ -71,6 +71,15 @@ func (srv *Server) cloudflareConditions(now time.Time) []Condition {
 				out = append(out, Condition{Key: "cloudflare/errors/" + z.Name, Severity: sev,
 					Title: fmt.Sprintf("%s: %.0f%% of requests failing", z.Name, pct), Detail: detail + ".", Href: href})
 			}
+			if passed, usual := t.Passed(); usual > 0 && passed >= cfg.SurgeMin && float64(passed) >= cfg.SurgeFactor*usual {
+				detail := fmt.Sprintf("%d requests reached the origins in the last 15 minutes; usually about %.0f", passed, usual)
+				if len(t.Hosts) > 0 {
+					detail += fmt.Sprintf(", most for %s (%d)", t.Hosts[0].Host, t.Hosts[0].Count)
+				}
+				out = append(out, Condition{Key: "cloudflare/surge/" + z.Name, Severity: "warning",
+					Title:  fmt.Sprintf("%s traffic is %s usual", z.Name, times(float64(passed)/usual)),
+					Detail: detail + ". A crawler, an attack or a sudden audience; if the origins struggle, a Cloudflare rule can hold it back.", Href: href})
+			}
 			usual := float64(t.BlockedDay) / 96 // the day before, per 15 minutes
 			if t.Blocked >= cfg.BlockMin && float64(t.Blocked) >= cfg.BlockFactor*usual {
 				out = append(out, Condition{Key: "cloudflare/blocks/" + z.Name, Severity: "warning",
@@ -119,6 +128,14 @@ func (srv *Server) cloudflareConditions(now time.Time) []Condition {
 		}
 	}
 	return out
+}
+
+// times says how many times usual a rate is: "12×", or "2.5×" below ten.
+func times(f float64) string {
+	if f >= 10 {
+		return fmt.Sprintf("%.0f×", f)
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", f), ".0") + "×"
 }
 
 func (srv *Server) handleCloudflare(w http.ResponseWriter, r *http.Request) {
