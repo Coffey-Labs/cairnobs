@@ -258,8 +258,11 @@ func writePastIncidents(db *state.DB, from, now time.Time) (int, error) {
 		}
 		day := ""
 		for _, o := range p.s.between(from, now) {
-			if !o.end.Before(now) {
-				continue // still going: the live demo opens it
+			// Resolved up to a minute after its end: one that ended later
+			// than that is still going as far as history goes, and the live
+			// demo opens it.
+			if !o.end.Add(time.Minute).Before(now) {
+				continue
 			}
 			d := o.start.UTC().Format("2006-01-02")
 			all = append(all, occ{p, o.start, o.end, d != day})
