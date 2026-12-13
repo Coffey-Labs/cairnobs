@@ -73,6 +73,9 @@ type Report struct {
 	// Events is what a Windows host's event log said lately (docs/windows.md,
 	// step 7): sent on a change, and hourly.
 	Events *Events `json:"events,omitempty"`
+	// WebLogs is what the web server's own logs said (docs/formats.md, Web
+	// server logs): sent once a minute where web_logs finds a log.
+	WebLogs *WebLogs `json:"web_logs,omitempty"`
 
 	// Reloads are the units this agent may reload when they serve an old
 	// certificate (agent.yaml cert_reload, docs/cert-rotation.md), so
@@ -241,6 +244,36 @@ type EventGroup struct {
 	First   time.Time `json:"first"`
 	Last    time.Time `json:"last"`
 	Message string    `json:"message,omitempty"` // the latest one's, shortened
+}
+
+// WebLogs is a host's web server logs: each access log's last 15 minutes
+// against the day before, and the crit, alert and emerg lines its error
+// logs wrote over the last day, cleaned up (no visitor's address).
+type WebLogs struct {
+	At    time.Time    `json:"at"`
+	Sites []WebSite    `json:"sites"`
+	Lines []WebLogLine `json:"lines"`           // most in the last 15 minutes first, at most 50
+	Error string       `json:"error,omitempty"` // a file or the config the helper couldn't read
+}
+
+// WebSite is one access log.
+type WebSite struct {
+	Name        string `json:"name"` // after the file: git-example-org_access.log is git-example-org
+	File        string `json:"file"`
+	Requests    int    `json:"requests"`     // the last 15 minutes
+	Errors      int    `json:"errors"`       // of them answered 5xx
+	RequestsDay int    `json:"requests_day"` // the 24 hours before the window, as far as watched
+	DayMinutes  int    `json:"day_minutes"`  // how much of those 24 hours was watched
+}
+
+// WebLogLine is one message an error log wrote at crit, alert or emerg.
+type WebLogLine struct {
+	File    string    `json:"file"`
+	Level   string    `json:"level"`
+	Message string    `json:"message"`
+	Count   int       `json:"count"` // the last 15 minutes
+	Day     int       `json:"day"`   // the 24 hours before
+	Last    time.Time `json:"last"`
 }
 
 // Mem is in bytes.

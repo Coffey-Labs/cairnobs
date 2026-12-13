@@ -51,6 +51,7 @@ import (
 	"github.com/cairnobs/cairnobs/internal/version"
 	"github.com/cairnobs/cairnobs/internal/vsphere"
 	"github.com/cairnobs/cairnobs/internal/watch"
+	"github.com/cairnobs/cairnobs/internal/weblog"
 	"github.com/cairnobs/cairnobs/internal/winevent"
 )
 
@@ -92,6 +93,11 @@ type config struct {
 	// (docs/cert-rotation.md). The root helper reads it from this file
 	// too. Absent: nothing is ever reloaded.
 	CertReload []report.ReloadRule `yaml:"cert_reload"`
+	// WebLogs are globs of the web server's access and error logs, which the
+	// root helper follows (docs/formats.md, Web server logs). Absent: nginx's
+	// and Apache's usual places; both [] reads none. The helper reads this
+	// from agent.yaml itself.
+	WebLogs *weblog.Config `yaml:"web_logs"`
 	// Who watches Cairn OBS: alert through this host's own channels when
 	// obs-beacond is gone. Set on hosts other than obs-beacond's.
 	WatchServer *watch.Config `yaml:"watch_server"`
@@ -198,6 +204,9 @@ func loadConfig(p string) (*config, error) {
 	if err := certreload.Validate(c.CertReload); err != nil {
 		return nil, fmt.Errorf("%s: %w", p, err)
 	}
+	if err := c.WebLogs.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", p, err)
+	}
 	if c.Host == "" {
 		if c.Host, err = os.Hostname(); err != nil {
 			return nil, err
@@ -241,6 +250,8 @@ type agent struct {
 	files     *certfiles.Watch                           // nil when cert_files is []
 	hyperV    bool                                       // read Hyper-V's VMs (Windows)
 	events    *winevent.Watch                            // Windows' event log; nil elsewhere or when event_log is false
+	weblogs   *weblog.Series                             // the web server logs' minutes; nil without the helper or with web_logs off
+	weblogsAt time.Time                                  // when they last went with a report
 	sampleMap func(context.Context) (*report.Map, error) // nil: no map sample here
 	mapAcc    *report.Map                                // map samples since the last one sent, merged
 	mapSent   time.Time                                  // when a map sample last went with a report
@@ -389,6 +400,10 @@ func run(ctx context.Context, cfg *config) error {
 	if cfg.EventLog == nil || *cfg.EventLog {
 		a.events = watchEvents(ctx)
 	}
+	if a.docker != nil && runtime.GOOS == "linux" && !cfg.WebLogs.Off() {
+		a.weblogs = weblog.LoadSeries(filepath.Join(cfg.StateDir, "web-logs.json"))
+		defer func() { _ = a.weblogs.Save(time.Now(), true) }()
+	}
 
 	log.Printf("obs-beacon-agent %s: host %s, reporting to %s every %s", version.Version, cfg.Host, cfg.Server, cfg.Interval)
 	// The first sample only primes the CPU and network counters.
@@ -495,6 +510,9 @@ func (a *agent) tick(ctx context.Context, now time.Time) {
 	}
 	if a.events != nil {
 		r.Events = a.events.Report(now)
+	}
+	if a.weblogs != nil {
+		r.WebLogs = a.readWebLogs(ctx, now)
 	}
 	r.Checks = a.checks.Results()
 	r.Backups = a.backupScan()

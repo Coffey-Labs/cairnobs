@@ -5,7 +5,7 @@
 	import Panel from '$lib/Panel.svelte';
 	import Spark from '$lib/Spark.svelte';
 	import Status from '$lib/Status.svelte';
-	import { get, SignedOut, type Attention, type Container, type Host } from '$lib/api';
+	import { get, SignedOut, type Attention, type Container, type Host, type WebSite } from '$lib/api';
 	import { live } from '$lib/live.svelte';
 	import { ago, bytes, duration, hmz, rate } from '$lib/format';
 
@@ -16,6 +16,13 @@
 	const name = $derived(page.params.name ?? '');
 	// Windows has no load average, and its services aren't systemd's (docs/windows.md).
 	const windows = $derived(host?.os?.startsWith('Windows') ?? false);
+
+	// A site's usual 15 minutes, from as much of the day before as was watched.
+	function usually(s: WebSite): string {
+		if (s.day_minutes < 15) return '—';
+		const u = Math.round(s.requests_day / (s.day_minutes / 15));
+		return s.day_minutes < 1440 ? `${u} (${Math.floor(s.day_minutes / 60)} h watched)` : String(u);
+	}
 
 	async function load(n: string) {
 		try {
@@ -153,6 +160,48 @@
 						</tbody>
 					</table>
 				</div>
+			</Panel>
+		</div>
+	{/if}
+	{#if host.web_logs}
+		<div class="mt" id="web-logs">
+			<Panel title="Web server logs" aside="Each site's last 15 minutes against the day before" flush>
+				{#if host.web_logs.error}<p class="pad sub">Couldn't read: {host.web_logs.error}</p>{/if}
+				<div class="tbl-wrap flat">
+					<table class="tbl">
+						<thead><tr><th>Site</th><th class="r">Requests</th><th class="r">Usually</th><th class="r">5xx</th></tr></thead>
+						<tbody>
+							{#each [...host.web_logs.sites].sort((a, b) => b.requests - a.requests) as s (s.file)}
+								<tr>
+									<td><span class="mono">{s.name}</span><div class="sub">{s.file}</div></td>
+									<td class="r mono">{s.requests}</td>
+									<td class="r mono sub">{usually(s)}</td>
+									<td class="r mono">{#if s.errors}{s.errors} <span class="sub">({Math.round((100 * s.errors) / Math.max(1, s.requests))}%)</span>{:else}0{/if}</td>
+								</tr>
+							{:else}
+								<tr><td colspan="4" class="empty">No access log found.</td></tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+				{#if host.web_logs.lines.length}
+					<div class="tbl-wrap flat">
+						<table class="tbl">
+							<thead><tr><th>Level</th><th>What it said</th><th class="r">15 min</th><th class="r">Day before</th><th>Latest</th></tr></thead>
+							<tbody>
+								{#each host.web_logs.lines as l (l.file + l.level + l.message)}
+									<tr>
+										<td><Status s={l.level === 'crit' ? 'warning' : 'critical'} word={l.level} /></td>
+										<td class="sub msg"><span class="mono">{l.message}</span><div class="sub">{l.file}</div></td>
+										<td class="r mono">{l.count}</td>
+										<td class="r mono">{l.day}</td>
+										<td class="sub nowrap">{ago(l.last)}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				{/if}
 			</Panel>
 		</div>
 	{/if}

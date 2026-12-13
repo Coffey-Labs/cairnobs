@@ -147,6 +147,17 @@ signin:
 
 # dev_signin: true                 # local development only; refused unless listen is a loopback address
 
+# When the web server logs agents follow (their web_logs) alert; these are
+# the defaults (docs/formats.md, Web server logs).
+# web_logs:
+#   surge_min: 3000               # requests to a site in 15 minutes before it can be a surge
+#   surge_factor: 5               # times its average over the day before
+#   error_warn_pct: 5             # 5xx share of a site's last 15 minutes
+#   error_critical_pct: 25
+#   error_min: 50                 # fewer 5xx than this never alerts
+#   crit_min: 50                  # crit lines of one message in 15 minutes before a warning
+#   alert_critical: 100           # alert lines of one message in 15 minutes that make it critical
+
 # Cloudflare (optional): load balancer health per origin, each zone's SSL
 # mode and edge certificates, Cloudflare's status page. The token is
 # read-only (Zone, Zone Settings, DNS, SSL and Certificates, Analytics and

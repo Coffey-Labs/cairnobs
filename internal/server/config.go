@@ -19,6 +19,7 @@ import (
 	"github.com/cairnobs/cairnobs/internal/maint"
 	"github.com/cairnobs/cairnobs/internal/state"
 	"github.com/cairnobs/cairnobs/internal/vault"
+	"github.com/cairnobs/cairnobs/internal/weblog"
 )
 
 // Config is obs-beacond's config file.
@@ -72,6 +73,8 @@ type Config struct {
 	Akamai     *akamai.Config     `yaml:"akamai"` // docs/akamai.md
 	// Mail as a person uses it, with a monitor account; off when left out.
 	Mail *mailmon.Config `yaml:"mail"`
+	// When the web server logs agents read (their web_logs) alert.
+	WebLogs weblog.Thresholds `yaml:"web_logs"`
 	// Reports' timezone and the weekly digest.
 	Reports *ReportsConfig `yaml:"reports"`
 	// How close to its end a certificate becomes critical, from any source.

@@ -24,6 +24,7 @@ type hostState struct {
 	certs    *report.CertScan  // what its ports served (sent on a change, and half-hourly)
 	files    *report.CertFiles // what its certificate files hold (the same)
 	events   *report.Events    // a Windows host's event log (the same, hourly)
+	weblogs  *report.WebLogs   // its web server's logs (once a minute)
 }
 
 // Store holds the latest report and short history for each agent.
@@ -97,6 +98,10 @@ func (h *hostState) keepMap(at time.Time) {
 	if h.last.Events != nil {
 		h.events = h.last.Events
 		h.last.Events = nil
+	}
+	if h.last.WebLogs != nil {
+		h.weblogs = h.last.WebLogs
+		h.last.WebLogs = nil
 	}
 }
 

@@ -29,10 +29,15 @@ export interface Host {
 	units?: UnitView[];
 	/** A Windows host's event log: errors and criticals of the last day (docs/windows.md, step 7). */
 	events?: HostEvents;
+	/** Its web server's logs: each site's last 15 minutes against the day before, and crit/alert/emerg lines (docs/formats.md, Web server logs). */
+	web_logs?: WebLogs;
 	/** The VM this host is, linked by its SMBIOS UUID. */
 	vm?: VMLink;
 	vms?: HostVMCount;
 }
+export interface WebLogs { at: string; sites: WebSite[]; lines: WebLogLine[]; error?: string }
+export interface WebSite { name: string; file: string; requests: number; errors: number; requests_day: number; day_minutes: number }
+export interface WebLogLine { file: string; level: 'emerg' | 'alert' | 'crit'; message: string; count: number; day: number; last: string }
 export interface HostEvents { at: string; since: string; list: EventGroup[]; error?: string }
 export interface EventGroup { log: string; source: string; id: number; level: 'critical' | 'error'; count: number; first: string; last: string; message?: string }
 /** A cluster's VM, as linked to a host (internal/server/vmlink.go). */

@@ -9,6 +9,13 @@ interval: 15s
 helper_socket: /run/obs-beacon/helper.sock  # the root helper: containers and the map sample; remove to skip both
 # map: false                       # no map sample here: no socket sample, no WireGuard read (docs/maps.md)
 
+# The web server's own logs, followed by the root helper (docs/formats.md, Web
+# server logs): counts and cleaned-up crit/alert/emerg messages, never a line.
+# Absent, nginx's and Apache's usual places; [] for both reads none.
+# web_logs:
+#   access: [/var/log/nginx/*access.log]
+#   errors: [/var/log/nginx/*error.log]
+
 # Who watches Cairn OBS (hosts other than obs-beacond's): when reports have failed
 # for `after` AND obs-beacond's public health page doesn't answer, obs-beacond is
 # down, so this agent alerts through its own channels (same format as
