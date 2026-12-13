@@ -65,23 +65,28 @@ func (srv *Server) cloudflareConditions(now time.Time) []Condition {
 			}
 			if sev != "" {
 				detail := fmt.Sprintf("%d of %d requests in the last 15 minutes were answered with a server error", t.Errors, t.Requests)
+				offer := ""
 				if len(t.ErrorHosts) > 0 {
 					detail += fmt.Sprintf(", most on %s (%d)", t.ErrorHosts[0].Host, t.ErrorHosts[0].Count)
+					offer = srv.challengeOffer(z.Name, t.ErrorHosts[0].Host)
 				}
 				out = append(out, Condition{Key: "cloudflare/errors/" + z.Name, Severity: sev,
-					Title: fmt.Sprintf("%s: %.0f%% of requests failing", z.Name, pct), Detail: detail + ".", Href: href})
+					Title: fmt.Sprintf("%s: %.0f%% of requests failing", z.Name, pct), Detail: detail + "." + offer, Href: href})
 			}
 			if passed, usual := t.Passed(); usual > 0 && passed >= cfg.SurgeMin && float64(passed) >= cfg.SurgeFactor*usual {
 				detail := fmt.Sprintf("%d requests reached the origins in the last 15 minutes; usually about %.0f", passed, usual)
+				offer := ""
 				if len(t.Hosts) > 0 {
 					detail += fmt.Sprintf(", most for %s (%d)", t.Hosts[0].Host, t.Hosts[0].Count)
+					offer = srv.challengeOffer(z.Name, t.Hosts[0].Host)
 				}
 				out = append(out, Condition{Key: "cloudflare/surge/" + z.Name, Severity: "warning",
 					Title:  fmt.Sprintf("%s traffic is %s usual", z.Name, times(float64(passed)/usual)),
-					Detail: detail + ". A crawler, an attack or a sudden audience; if the origins struggle, a Cloudflare rule can hold it back.", Href: href})
+					Detail: detail + ". A crawler, an attack or a sudden audience; if the origins struggle, a Cloudflare rule can hold it back." + offer, Href: href})
 			}
 			usual := float64(t.BlockedDay) / 96 // the day before, per 15 minutes
-			if t.Blocked >= cfg.BlockMin && float64(t.Blocked) >= cfg.BlockFactor*usual {
+			// While Cairn OBS's own challenge is on, its alert says this.
+			if t.Blocked >= cfg.BlockMin && float64(t.Blocked) >= cfg.BlockFactor*usual && (srv.mit == nil || srv.mit.active(z.Name, "") == nil) {
 				out = append(out, Condition{Key: "cloudflare/blocks/" + z.Name, Severity: "warning",
 					Title:  fmt.Sprintf("Cloudflare is blocking a lot of %s traffic", z.Name),
 					Detail: fmt.Sprintf("%d requests blocked or challenged in the last 15 minutes; usually about %.0f. %s", t.Blocked, usual, solvedSays(t.Solved)), Href: href})
@@ -127,7 +132,7 @@ func (srv *Server) cloudflareConditions(now time.Time) []Condition {
 			}
 		}
 	}
-	return out
+	return append(out, srv.challengeConditions(now)...)
 }
 
 // solvedSays reads the solved challenges for a spike of blocks: people
@@ -165,7 +170,7 @@ func (srv *Server) handleCloudflare(w http.ResponseWriter, r *http.Request) {
 		"error_warn_pct": cfg.ErrorWarnPct, "error_critical_pct": cfg.ErrorCriticalPct,
 		"conditions": nonNilConds(srv.cloudflareConditions(time.Now())),
 		"ssl_mode":   cfg.SSLMode, "ssl_mode_zones": cfg.SSLModeZones, "cert_warn_days": cfg.CertWarnDays, "cert_critical_days": cfg.CertCriticalDays,
-		"every_s": int(cfg.Every / time.Second),
+		"every_s": int(cfg.Every / time.Second), "challenge": srv.challengeViews(),
 	})
 }
 

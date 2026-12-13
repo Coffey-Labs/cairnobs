@@ -186,7 +186,11 @@ export interface Cloudflare {
 	conditions?: Attention[];
 	dns_changes?: Record<string, { added: string[]; removed: string[] }>; error_warn_pct?: number; error_critical_pct?: number;
 	ssl_mode?: string; ssl_mode_zones?: Record<string, string> | null; cert_warn_days?: number; cert_critical_days?: number; every_s: number;
+	challenge?: CfChallenge;
 }
+/** Cairn OBS's own Managed Challenge rule (cloudflare.mitigation): the hosts it may go on. */
+export interface CfChallengeHost { host: string; zone: string; paths: string[]; never: string[]; on: boolean; until?: string; offered: boolean }
+export interface CfChallenge { configured: boolean; hosts?: CfChallengeHost[]; lasts_s?: number; calm_s?: number; most_s?: number }
 export interface AkServer { ip: string; alive: boolean; handed_out: boolean; score: number; known: boolean }
 export interface AkTarget { datacenter: string; id: number; enabled: boolean; weight: number; servers: AkServer[] }
 export interface AkProperty { name: string; type?: string; targets: AkTarget[]; at: string; error?: string }

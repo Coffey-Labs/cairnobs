@@ -505,12 +505,47 @@ message; changed settings are polled at once.
 | an edge certificate isn't active | Warning |
 | an edge certificate expires within `cert_warn_days` / `cert_critical_days` | Warning / Critical |
 | 5xx answers are `error_warn_pct` / `error_critical_pct` of a zone's last 15 minutes, and at least `error_min` | Warning / Critical, naming the busiest host |
-| Cloudflare's own security blocked or challenged at least `block_min` requests in 15 minutes, and `block_factor` times the day before's average | Warning, saying how many got past a challenge (solved then, or carrying an earlier solve): none means a bot or an attack, some means a rule may be catching people |
-| Cloudflare let at least `surge_min` requests through to the origins in 15 minutes, and `surge_factor` times the day before's average | Warning, naming the busiest host |
+| Cloudflare's own security blocked or challenged at least `block_min` requests in 15 minutes, and `block_factor` times the day before's average | Warning, saying how many got past a challenge (solved then, or carrying an earlier solve): none means a bot or an attack, some means a rule may be catching people. Not while Cairn OBS's own challenge is on in the zone: its alert says it |
+| Cloudflare let at least `surge_min` requests through to the origins in 15 minutes, and `surge_factor` times the day before's average | Warning, naming the busiest host, and offering the challenge when that host is listed under `mitigation` |
+| Cairn OBS's challenge is on in a zone | Warning, until it comes down: the channels that follow incidents hear it go on and come off |
+| Cairn OBS's challenge was switched off in Cloudflare's dashboard | Warning; obs-beacond leaves the rule alone |
+| Cloudflare refuses a change to Cairn OBS's challenge for 3 minutes | Warning; a challenge that's on stays on |
 | a zone's DNS records differ from the last accepted set | Warning until the change is undone or accepted on the Cloudflare page |
 | the API can't be read for 3 polls in a row | Warning; the last good reading stays on screen |
 
 Cloudflare's own status page is shown but never alerts.
+
+#### Challenge (mitigation)
+
+`mitigation` under `cloudflare` (optional, off when left out) lets an
+admin put a Managed Challenge on a listed host from the Cloudflare page,
+and obs-beacond takes it down again. It never blocks.
+
+- `token_file`: a second API token, not the read-only one: Zone → Zone
+  WAF → Edit and Zone → Zone → Read, on the listed hosts' zones only.
+- `hosts`: the hosts that may be challenged; nothing else ever is. Each
+  takes `zone` (default: the zone its name ends in), `paths` (only paths
+  containing one of these; default every path) and `never` (paths never
+  challenged; default `["/api/"]`). Anything a program fetches rather
+  than a browser breaks outright behind a challenge, so list git over
+  HTTPS (`.git/`), raw files, webhooks and the like. `/.well-known/` is
+  always added, for ACME.
+- `lasts` (6h): how long it stays on. `most` (24h): while the zone's
+  blocked requests stay above twice what they were before it (or
+  `block_min`), it's renewed when its time is up, up to this long in all.
+  `calm` (1h): it comes down early after this long back to normal.
+
+It's one rule per zone in the zone's custom rules (the
+`http_request_firewall_custom` phase), with the ref
+`cairnobs_mitigation`, added at the end, changed and deleted with the
+single-rule calls; other rules are never rewritten. A zone with no custom
+rules gets its entry point made with only this rule. Its description
+carries its hosts, when it went on, when it ends and the blocked requests
+before it, so a restart or another copy picks it up from Cloudflare. A
+zone's plan limits its custom rules (5 on Free); when they're used up,
+putting it on fails and says so. Putting it on and taking it down are
+admin actions and go in the audit log, as do the evaluator's renewals and
+removals (as "Cairn OBS").
 
 The firewall events dataset needs a paid plan, so "blocked" counts
 requests whose security action refused them at the edge: block,
