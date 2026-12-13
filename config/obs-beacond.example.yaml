@@ -179,3 +179,13 @@ cloudflare:
   # block_factor: 10              # times the day before's average
   # surge_min: 3000               # requests let through before it can be a surge
   # surge_factor: 5               # times the day before's average
+  # mitigation:                   # a Managed Challenge an admin can put on from the Cloudflare page
+  #   token_file: /etc/obs-beacon/cloudflare-waf-token   # its own token: Zone WAF Edit + Zone Read
+  #   lasts: 6h                   # renewed while the attack goes on, up to most
+  #   most: 24h
+  #   calm: 1h                    # comes down after this long back to normal
+  #   hosts:                      # only these can ever be challenged
+  #     git.example.org:
+  #       never: ["/api/", ".git/", "/raw/"]   # programs, not browsers; /.well-known/ is always added
+  #     www.example.org:
+  #       paths: ["/search"]      # only these paths

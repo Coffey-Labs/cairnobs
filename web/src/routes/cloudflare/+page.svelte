@@ -2,7 +2,7 @@
 	import Icon from '$lib/Icon.svelte';
 	import Panel from '$lib/Panel.svelte';
 	import Status from '$lib/Status.svelte';
-	import { get, post, SignedOut, type Cloudflare, type CfOrigin, type CfTraffic, type Severity } from '$lib/api';
+	import { get, post, send, SignedOut, type Cloudflare, type CfOrigin, type CfTraffic, type Severity } from '$lib/api';
 	import { live } from '$lib/live.svelte';
 	import { ago, duration, utc } from '$lib/format';
 
@@ -57,6 +57,27 @@
 			accepting = '';
 		}
 	}
+	// Cairn OBS's own challenge: a first click arms the button, a second puts
+	// it on, so a stray click never challenges a site's visitors.
+	let armed = $state('');
+	let busy = $state('');
+	async function challenge(host: string, on: boolean) {
+		if (on && armed !== host) {
+			armed = host;
+			return;
+		}
+		armed = '';
+		busy = host;
+		try {
+			await send(`/api/v1/cloudflare/challenge/${encodeURIComponent(host)}`, on ? 'POST' : 'DELETE');
+			await load();
+		} catch (e) {
+			error = String(e);
+		} finally {
+			busy = '';
+		}
+	}
+	const ch = $derived(data?.challenge?.configured ? data.challenge : null);
 	const changes = $derived(Object.entries(data?.dns_changes ?? {}));
 	const statusSev = (i: string): Severity => (i === 'none' ? 'good' : i === 'minor' ? 'warning' : i === 'unknown' ? 'off' : 'serious');
 	const snap = $derived(data?.snapshot);
@@ -106,6 +127,42 @@
 			{/each}
 			<p class="sub">If a change wasn't meant, put it back in Cloudflare and the warning clears by itself. Accepting makes today's records the ones to compare against.</p>
 		</Panel>
+	{/if}
+
+	{#if ch}
+		<div id="challenge">
+			<Panel title="Cairn OBS challenge" aside="{ch.hosts?.filter((h) => h.on).length ?? 0} on" flush>
+				<div class="tbl-wrap flat">
+					<table class="tbl">
+						<thead><tr><th>Host</th><th>Covers</th><th>State</th><th class="r"></th></tr></thead>
+						<tbody>
+							{#each ch.hosts ?? [] as h (h.host)}
+								<tr>
+									<td>{h.host}</td>
+									<td class="sub">{h.paths.length ? h.paths.join(', ') : 'every path'}, except {h.never.join(', ')}</td>
+									<td>
+										{#if h.on}<Status s="warning" word="On until {utc(h.until!)}" />
+										{:else if h.offered}<Status s="warning" word="An alert names it" />
+										{:else}<Status s="off" word="Off" />{/if}
+									</td>
+									<td class="r">
+										{#if live.session?.role === 'admin'}
+											{#if h.on}
+												<button class="btn sm" disabled={busy === h.host} onclick={() => challenge(h.host, false)}>{busy === h.host ? 'Taking down…' : 'Take down'}</button>
+											{:else}
+												<button class="btn sm" class:pri={armed === h.host} disabled={busy === h.host} onclick={() => challenge(h.host, true)}>{busy === h.host ? 'Putting on…' : armed === h.host ? `Confirm: challenge for ${duration(ch.lasts_s ?? 0)}` : 'Challenge'}</button>
+												{#if armed === h.host}<button class="btn sm" onclick={() => (armed = '')}>Cancel</button>{/if}
+											{/if}
+										{/if}
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			</Panel>
+			<p class="foot-note">A Managed Challenge, never a block, in Cloudflare's custom rules as one rule per zone with the ref cairnobs_mitigation; your own rules are left as they are. It stays on {duration(ch.lasts_s ?? 0)}, is renewed while blocked requests stay high (up to {duration(ch.most_s ?? 0)} in all), and comes down after {duration(ch.calm_s ?? 0)} back to normal. Only admins can put it on or take it down.</p>
+		</div>
 	{/if}
 
 	{#each snap.pools as p (p.name)}

@@ -40,6 +40,11 @@ type Config struct {
 	SurgeMin         int     `yaml:"surge_min"`          // requests let through before it can be a surge; default 3000
 	SurgeFactor      float64 `yaml:"surge_factor"`       // times the last day's average; default 5
 
+	// Mitigation, when set, lets an admin put a Managed Challenge on a
+	// listed host from the Cloudflare page; obs-beacond takes it down again
+	// (mitigate.go). Off when left out.
+	Mitigation *Mitigation `yaml:"mitigation"`
+
 	// StandIn is a stand-in for Cloudflare on this machine, such as the
 	// fleet simulator's (scripts/fleet): http on loopback only. The token
 	// and every request go there instead, the status page too.
@@ -246,6 +251,18 @@ func New(cfg Config) (*Watcher, error) {
 	}
 	if _, err := readToken(cfg.TokenFile); err != nil {
 		return nil, err
+	}
+	if m := cfg.Mitigation; m != nil {
+		m.Defaults() // before Check: a lasts longer than the default most is an error, not a surprise
+		if err := m.Check(); err != nil {
+			return nil, err
+		}
+		if m.TokenFile == cfg.TokenFile {
+			return nil, errors.New("cloudflare.mitigation: token_file must be its own token, not the read-only one")
+		}
+		if _, err := readToken(m.TokenFile); err != nil {
+			return nil, err
+		}
 	}
 	return &Watcher{cfg: cfg, client: &http.Client{Timeout: 20 * time.Second},
 		snap: Snapshot{Zones: []Zone{}, Pools: []Pool{}}}, nil

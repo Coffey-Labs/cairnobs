@@ -50,6 +50,7 @@ type Server struct {
 	joinedMu  sync.RWMutex
 	joined    map[string]state.JoinedAgent // agents that joined with a token, by name
 	cf        *cloudflare.Watcher
+	mit       *mitigator // Cairn OBS's Cloudflare challenge; nil when not set up
 	ak        *akamai.Watcher
 	mail      *mailmon.Watcher
 	local     *localDir   // the local directory, when signin.providers has one
@@ -142,6 +143,9 @@ func New(cfg *Config) (*Server, error) {
 	if cfg.Cloudflare != nil {
 		if srv.cf, err = cloudflare.New(*cfg.Cloudflare); err != nil {
 			return nil, err
+		}
+		if ed := srv.cf.Editor(); ed != nil {
+			srv.mit = newMitigator(ed)
 		}
 	}
 	if cfg.Akamai != nil {
@@ -438,6 +442,8 @@ func (srv *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/workloads", srv.needSession(srv.handleWorkloadList))
 	mux.HandleFunc("GET /api/v1/workloads/hours", srv.needSession(srv.handleWorkloadHours))
 	mux.HandleFunc("POST /api/v1/cloudflare/dns/{zone}/accept", srv.needAdmin(srv.handleDNSAccept))
+	mux.HandleFunc("POST /api/v1/cloudflare/challenge/{host}", srv.needAdmin(srv.handleChallenge))
+	mux.HandleFunc("DELETE /api/v1/cloudflare/challenge/{host}", srv.needAdmin(srv.handleChallenge))
 	mux.HandleFunc("POST /api/v1/akamai/dns/{zone}/accept", srv.needAdmin(srv.handleAkamaiDNSAccept))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such API"})
@@ -733,6 +739,9 @@ func (srv *Server) ListenAndServe(ctx context.Context) error {
 		}
 		if srv.cf != nil {
 			go srv.poll(ctx, readingCloudflare, srv.cf.Config().Every, func(ctx context.Context) { srv.cf.Poll(ctx, time.Now()) })
+			if srv.mit != nil {
+				go srv.tendChallenges(ctx)
+			}
 		}
 		if srv.ak != nil {
 			go srv.poll(ctx, readingAkamai, srv.ak.Config().Every, func(ctx context.Context) { srv.ak.Poll(ctx, time.Now()) })
