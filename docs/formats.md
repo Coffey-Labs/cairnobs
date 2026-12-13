@@ -480,7 +480,8 @@ them.
 token, re-read on every poll), `every` (5m), `zones` (default: all the
 token can read), `ssl_mode` (strict), `ssl_mode_zones` (per-zone exceptions, `zone: mode`), `cert_warn_days` (14) and
 `cert_critical_days` (3), `error_warn_pct` (5), `error_critical_pct` (25),
-`error_min` (20), `block_min` (100) and `block_factor` (10), and
+`error_min` (20), `block_min` (100), `block_factor` (10), `surge_min`
+(3000) and `surge_factor` (5), and
 `stand_in`: a stand-in for Cloudflare on this machine, such as the fleet
 simulator's demo (`http://127.0.0.1:port` only; the token and every request
 go there instead). Each poll
@@ -504,6 +505,7 @@ message; changed settings are polled at once.
 | an edge certificate expires within `cert_warn_days` / `cert_critical_days` | Warning / Critical |
 | 5xx answers are `error_warn_pct` / `error_critical_pct` of a zone's last 15 minutes, and at least `error_min` | Warning / Critical, naming the busiest host |
 | Cloudflare's own security blocked or challenged at least `block_min` requests in 15 minutes, and `block_factor` times the day before's average | Warning |
+| Cloudflare let at least `surge_min` requests through to the origins in 15 minutes, and `surge_factor` times the day before's average | Warning, naming the busiest host |
 | a zone's DNS records differ from the last accepted set | Warning until the change is undone or accepted on the Cloudflare page |
 | the API can't be read for 3 polls in a row | Warning; the last good reading stays on screen |
 

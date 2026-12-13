@@ -37,6 +37,8 @@ type Config struct {
 	ErrorMin         int     `yaml:"error_min"`          // fewer 5xx than this never alerts; default 20
 	BlockMin         int     `yaml:"block_min"`          // blocked requests before it can be a spike; default 100
 	BlockFactor      float64 `yaml:"block_factor"`       // times the last day's average; default 10
+	SurgeMin         int     `yaml:"surge_min"`          // requests let through before it can be a surge; default 3000
+	SurgeFactor      float64 `yaml:"surge_factor"`       // times the last day's average; default 5
 
 	// StandIn is a stand-in for Cloudflare on this machine, such as the
 	// fleet simulator's (scripts/fleet): http on loopback only. The token
@@ -84,6 +86,12 @@ func (c *Config) Defaults() {
 	if c.BlockFactor == 0 {
 		c.BlockFactor = 10
 	}
+	if c.SurgeMin == 0 {
+		c.SurgeMin = 3000
+	}
+	if c.SurgeFactor == 0 {
+		c.SurgeFactor = 5
+	}
 	if c.API == "" {
 		c.API = "https://api.cloudflare.com/client/v4"
 	}
@@ -121,6 +129,22 @@ type Traffic struct {
 	ErrorHosts []HostCount `json:"error_hosts"` // where the 5xx were, most first
 	Blocked    int         `json:"blocked"`     // blocked or challenged by Cloudflare itself
 	BlockedDay int         `json:"blocked_day"` // the 24 hours before the window
+	// RequestsDay is every request in the 24 hours before the window, for
+	// the surge baseline; Hosts are where the requests Cloudflare let
+	// through went, busiest first, at most three.
+	RequestsDay int         `json:"requests_day"`
+	Hosts       []HostCount `json:"hosts"`
+}
+
+// Passed is how many requests Cloudflare let through to the origins in the
+// window, and usually, per 15 minutes over the day before. usual is 0 when
+// the day before is unknown.
+func (t *Traffic) Passed() (now int, usual float64) {
+	now = t.Requests - t.Blocked
+	if t.RequestsDay > 0 {
+		usual = max(0, float64(t.RequestsDay-t.BlockedDay)/96)
+	}
+	return now, usual
 }
 
 type HostCount struct {
@@ -509,7 +533,7 @@ func (w *Watcher) status(ctx context.Context) Status {
 }
 
 // traffic reads every zone's last 15 minutes (and the day before, for the
-// blocked baseline) from the GraphQL analytics, ten zones per query. Only
+// blocked and surge baselines) from the GraphQL analytics, ten zones per query. Only
 // request analytics: the firewall events dataset needs a paid plan, so
 // "blocked" is any request Cloudflare's security refused itself (see
 // blockingActions).
@@ -519,6 +543,7 @@ func (w *Watcher) traffic(ctx context.Context, token string, zones []Zone, ids m
 	const q = `query($tags:[string!], $a:Time!, $b:Time!, $c:Time!, $blocking:[string!]) { viewer { zones(filter:{zoneTag_in:$tags}) { zoneTag
   win: httpRequestsAdaptiveGroups(limit:5000, filter:{datetime_geq:$a, datetime_lt:$b}) { count dimensions { edgeResponseStatus securityAction clientRequestHTTPHost } }
   day: httpRequestsAdaptiveGroups(limit:5000, filter:{datetime_geq:$c, datetime_lt:$a, securityAction_in:$blocking}) { count }
+  all: httpRequestsAdaptiveGroups(limit:1, filter:{datetime_geq:$c, datetime_lt:$a}) { count }
 } } }`
 	tags := make([]string, 0, len(ids))
 	for id := range ids {
@@ -556,6 +581,9 @@ func (w *Watcher) traffic(ctx context.Context, token string, zones []Zone, ids m
 						Day []struct {
 							Count int `json:"count"`
 						} `json:"day"`
+						All []struct {
+							Count int `json:"count"`
+						} `json:"all"`
 					} `json:"zones"`
 				} `json:"viewer"`
 			} `json:"data"`
@@ -576,8 +604,8 @@ func (w *Watcher) traffic(ctx context.Context, token string, zones []Zone, ids m
 			if !ok {
 				continue
 			}
-			t := &Traffic{ErrorHosts: []HostCount{}}
-			hosts := map[string]int{}
+			t := &Traffic{}
+			hosts, passed := map[string]int{}, map[string]int{}
 			for _, g := range z.Win {
 				t.Requests += g.Count
 				if g.Dim.Status >= 500 {
@@ -586,19 +614,41 @@ func (w *Watcher) traffic(ctx context.Context, token string, zones []Zone, ids m
 				}
 				if blocking(g.Dim.Action) {
 					t.Blocked += g.Count
+				} else {
+					passed[g.Dim.Host] += g.Count
 				}
 			}
 			for _, g := range z.Day {
 				t.BlockedDay += g.Count
 			}
-			for h, n := range hosts {
-				t.ErrorHosts = append(t.ErrorHosts, HostCount{h, n})
+			for _, g := range z.All {
+				t.RequestsDay += g.Count
 			}
-			sort.Slice(t.ErrorHosts, func(i, j int) bool { return t.ErrorHosts[i].Count > t.ErrorHosts[j].Count })
+			t.ErrorHosts = busiest(hosts, 0)
+			t.Hosts = busiest(passed, 3)
 			zones[idx].Traffic = t
 		}
 	}
 	return nil
+}
+
+// busiest is the hosts by count, most first (then by name), at most n of
+// them when n > 0. Never nil.
+func busiest(counts map[string]int, n int) []HostCount {
+	out := []HostCount{}
+	for h, c := range counts {
+		out = append(out, HostCount{h, c})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Host < out[j].Host
+	})
+	if n > 0 && len(out) > n {
+		out = out[:n]
+	}
+	return out
 }
 
 // blockingActions are the security actions that refused a request at the

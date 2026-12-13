@@ -166,3 +166,5 @@ cloudflare:
   # error_min: 20                 # fewer 5xx than this never alerts
   # block_min: 100                # Cloudflare blocks before it can be a spike
   # block_factor: 10              # times the day before's average
+  # surge_min: 3000               # requests let through before it can be a surge
+  # surge_factor: 5               # times the day before's average

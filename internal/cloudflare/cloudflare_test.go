@@ -92,7 +92,7 @@ func Fake(t *testing.T, host2Healthy bool, fail *bool) *httptest.Server {
 					{"count":5,"dimensions":{"edgeResponseStatus":403,"securityAction":"managed_challenge","clientRequestHTTPHost":"example.org"}},
 					{"count":700,"dimensions":{"edgeResponseStatus":301,"securityAction":"link_maze_injected","clientRequestHTTPHost":"example.org"}},
 					{"count":9,"dimensions":{"edgeResponseStatus":200,"securityAction":"managed_challenge_bypassed","clientRequestHTTPHost":"example.org"}}],
-				 "day":[{"count":96}]},
+				 "day":[{"count":96}],"all":[{"count":96000}]},
 				{"zoneTag":"z2","win":[],"day":[]}]}},"errors":null}`)
 		case p == "/accounts/a1/load_balancers/pools":
 			ok(w, fmt.Sprintf(`[{"id":"p1","name":"main-web","enabled":true,"healthy":true,"origins":[
@@ -162,6 +162,13 @@ func TestReadsEverything(t *testing.T) {
 	if s.TrafficError != "" || tr == nil || tr.Requests != 909 || tr.Errors != 30 || tr.Blocked != 20 || tr.BlockedDay != 96 ||
 		tr.ErrorHosts[0] != (HostCount{"git.example.org", 20}) {
 		t.Fatalf("traffic: %+v %q", tr, s.TrafficError)
+	}
+	// Let through: 150+10+700+9 to example.org, 20 to git; the blocks don't count.
+	if tr.RequestsDay != 96000 || len(tr.Hosts) != 2 || tr.Hosts[0] != (HostCount{"example.org", 869}) || tr.Hosts[1] != (HostCount{"git.example.org", 20}) {
+		t.Fatalf("surge fields: %+v", tr)
+	}
+	if now, usual := tr.Passed(); now != 889 || usual != 999 {
+		t.Fatalf("passed %d, usual %v", now, usual)
 	}
 	if s.Zones[1].Traffic == nil || s.Zones[1].Traffic.Requests != 0 {
 		t.Fatalf("quiet zone traffic: %+v", s.Zones[1].Traffic)
