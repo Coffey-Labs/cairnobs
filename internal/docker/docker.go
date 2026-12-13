@@ -31,6 +31,7 @@ import (
 	"github.com/cairnobs/cairnobs/internal/certreload"
 	"github.com/cairnobs/cairnobs/internal/libvirt"
 	"github.com/cairnobs/cairnobs/internal/report"
+	"github.com/cairnobs/cairnobs/internal/weblog"
 )
 
 func unixTransport(socket string) *http.Transport {
@@ -450,6 +451,31 @@ func (c *Client) CertFiles(ctx context.Context, globs []string) ([]report.CertFi
 		return nil, fmt.Errorf("helper: %w", err)
 	}
 	return v.Files, nil
+}
+
+// WebLogsPath is where the helper serves what the web server logs
+// agent.yaml's web_logs names gained (docs/formats.md, Web server logs).
+const WebLogsPath = "/obs/weblogs"
+
+// WebLogs asks the helper for the web server logs' running counts.
+func (c *Client) WebLogs(ctx context.Context) (weblog.Reading, error) {
+	var v weblog.Reading
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://helper"+WebLogsPath, nil)
+	if err != nil {
+		return v, err
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return v, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return v, fmt.Errorf("helper: %s (update the helper for web logs)", resp.Status)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&v); err != nil {
+		return v, fmt.Errorf("helper: %w", err)
+	}
+	return v, nil
 }
 
 // ReloadPath is the helper's one endpoint that changes something: reload

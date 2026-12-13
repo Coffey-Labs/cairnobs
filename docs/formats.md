@@ -108,6 +108,7 @@ In `agent.yaml`:
 | `hyperv` | Windows: `false` stops reading the host's Hyper-V VMs (windows.md, step 8: the agent's account needs Hyper-V Administrators to see them). Default true; nothing is read where Hyper-V isn't installed |
 | `event_log` | Windows: `false` stops reading the errors and criticals in the System and Application logs (windows.md, step 7). Default true |
 | `cert_files` | Globs of certificate files the root helper reads for the inventory (cert-inventory.md, step 3); only the certificates come back, never a key. `**` is any number of directories, `{pem,crt}` either. Absent: `/etc/letsencrypt/live/*/cert.pem`, `/etc/pki/tls/certs/*.crt`, `/etc/nginx/**/*.{pem,crt}`, `/etc/haproxy/**/*.pem`, `/etc/postfix/**/*.pem`, `/etc/dovecot/**/*.pem`; `[]` reads none. Needs the helper |
+| `web_logs` | The web server's own logs, which the root helper follows (Web server logs, below): `access` and `errors`, each a list of shell-style globs. Absent, nginx's and Apache's usual places: `/var/log/nginx/*access.log`, `/var/log/apache2/*access.log`, `/var/log/httpd/*access_log`, and the same with `error`. `access: []` and `errors: []` read none. The helper reads this list from agent.yaml itself. Needs the helper; Linux |
 | `cert_stores` | Windows: the machine's certificate stores read for the inventory (`LocalMachine\<name>`, read-only; certificates only, never a key). Absent: `My`, `WebHosting`; `[]` reads none |
 | `cert_reload` | Units obs-beacond may ask this agent to reload when one serves an older certificate than its renewed file (cert-rotation.md, step 2), each with the globs of the certificate files it serves: `[{unit: nginx.service, files: [/etc/letsencrypt/live/*/fullchain.pem]}]`. An admin presses a button each time; nothing reloads on its own. The root helper reads this list from agent.yaml itself, so the agent's word isn't taken; it reloads only for a renewed certificate with the same names that matches its key, and never restarts a unit that can't reload. Absent: nothing is ever reloaded. Needs the helper and the certificate scan |
 | `proxmox` | on one node of a Proxmox VE cluster: read the whole cluster's VMs, containers and nodes (cluster-watcher.md, Proxmox). `token_file` holds an API token, `USER@REALM!TOKENID=SECRET`, whose user has the built-in PVEAuditor role on `/`. `url` defaults to `https://127.0.0.1:8006`. The API's certificate is checked against `ca_file` (default `/etc/pve/pve-root-ca.pem`), or pinned with `fingerprint` (its SHA-256, as `openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem` prints it) where the agent can't read the CA. `every` defaults to 30s. `name` is what the cluster is kept under, beside the agent's name (`pve1:proxmox`; default `proxmox`) |
@@ -601,6 +602,43 @@ passwd -6 -stdin < password_file`) so the password never leaves the host.
 Without a JMAP sign-in there's no telling whether mail arrived or what's
 queued, so then only the sign-in alerts. These group under the service
 map's `mail` node.
+
+### Web server logs
+
+What a web server's own logs say is the cause when a site behind a CDN
+fails: the CDN sees errors, the origin sees why. On a Linux host with the
+helper, the agent follows the files agent.yaml's `web_logs` names (absent,
+nginx's and Apache's usual places). The root helper opens them, since they
+are root's or adm's, and hands the agent only counts: per access log, the
+requests and the 5xx answers; per error log, how often each message was
+logged at `crit`, `alert` or `emerg`. Errors and warnings aren't counted:
+a web server logs those for every missing file and dropped connection.
+A message is cleaned before it leaves the helper: process and connection
+numbers go, and so does everything from `, client:` or `, referer:` on,
+and any address left in it becomes `<addr>`. No log line leaves the host.
+
+Each access log is one site, named after its file
+(`git-example-org_access.log` is `git-example-org`, `access.log` is
+`default`). Lines in nginx's and Apache's default formats (combined and
+common) give their status; any other line still counts as a request.
+A file is first read from its end, so what it held before isn't counted;
+a rotated or truncated file is read from its start. The agent keeps a
+day of minutes in `state_dir`/web-logs.json, so its restarts lose nothing,
+and sends a reading once a minute; the host's page shows it under **Web
+server logs**.
+
+`web_logs` in obs-beacond.yaml (optional) sets when it alerts:
+`surge_min` (3000), `surge_factor` (5), `error_warn_pct` (5),
+`error_critical_pct` (25), `error_min` (50), `crit_min` (50) and
+`alert_critical` (100).
+
+| what | alert |
+|---|---|
+| 5xx answers are `error_warn_pct` / `error_critical_pct` of a site's last 15 minutes, and at least `error_min` | Warning / Critical |
+| at least `surge_min` requests to a site in 15 minutes, and `surge_factor` times its average over the day before (once six hours of that day have been watched) | Warning |
+| an `emerg` line in the last 15 minutes | Critical |
+| an `alert` line in the last 15 minutes (nginx's `worker_connections are not enough`) | Warning; Critical at `alert_critical` of one message |
+| at least `crit_min` `crit` lines of one message in 15 minutes | Warning |
 
 ### Vault
 

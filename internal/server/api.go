@@ -119,7 +119,10 @@ type HostView struct {
 	// Events is a Windows host's event log: the errors and criticals of
 	// the last day (docs/windows.md, step 7).
 	Events *report.Events `json:"events,omitempty"`
-	rows   []ContainerRow
+	// WebLogs is its web server's logs: each site's last 15 minutes against
+	// the day before, and the error logs' crit, alert and emerg lines.
+	WebLogs *report.WebLogs `json:"web_logs,omitempty"`
+	rows    []ContainerRow
 }
 
 // UnitView is one expected systemd unit as the UI shows it.
@@ -338,6 +341,12 @@ func (srv *Server) view(now time.Time) ([]HostView, []Condition) {
 				}
 				add(Condition{Key: "unit/" + h.name + "/" + u.Name, Severity: "critical", Title: fmt.Sprintf("%s on %s: %s", name, h.name, strings.ToLower(u.Word)),
 					Detail: manager + " reports it " + u.Active + " (" + u.Sub + ").", Host: "", Href: href})
+			}
+		}
+		if h.weblogs != nil && now.Sub(h.weblogs.At) < webLogsFresh {
+			v.WebLogs = h.weblogs
+			for _, c := range webLogConditions(h.name, h.weblogs, srv.cfg.WebLogs) {
+				add(c)
 			}
 		}
 		if h.events != nil && now.Sub(h.events.At) < 2*time.Hour {

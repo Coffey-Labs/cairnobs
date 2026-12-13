@@ -1,10 +1,10 @@
 # The agent's root helper: passes on a fixed list of Docker reads, takes
-# the map sample (interfaces, WireGuard peers, sockets and who holds them)
-# and reads certificate files. The one thing it changes: reloading a unit
+# the map sample (interfaces, WireGuard peers, sockets and who holds them),
+# reads certificate files and follows the web server's logs (counts only). The one thing it changes: reloading a unit
 # for a renewed certificate, only as agent.yaml's cert_reload lists (read
 # here, not taken from the agent; absent, never). Nothing else.
 [Unit]
-Description=Cairn OBS agent helper (read-only Docker gate, map sample, certificate reloads)
+Description=Cairn OBS agent helper (read-only Docker gate, map sample, web logs, certificate reloads)
 Documentation=https://cairnobs.org
 # Runs with or without Docker; without it, the agent reports no containers.
 After=docker.service
@@ -18,7 +18,8 @@ Restart=always
 RestartSec=5
 MemoryMax=32M
 # Only what it needs: its socket's group (CHOWN), other processes' socket
-# descriptors and network namespaces (SYS_PTRACE, DAC_READ_SEARCH), and
+# descriptors and network namespaces (SYS_PTRACE, DAC_READ_SEARCH; also
+# certificate files and web server logs whoever owns them), and
 # WireGuard's peer list (NET_ADMIN; only public keys are read out).
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_READ_SEARCH CAP_SYS_PTRACE CAP_NET_ADMIN
 NoNewPrivileges=yes

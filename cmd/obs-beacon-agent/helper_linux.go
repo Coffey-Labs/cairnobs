@@ -24,6 +24,7 @@ import (
 	"github.com/cairnobs/cairnobs/internal/netmap"
 	"github.com/cairnobs/cairnobs/internal/report"
 	"github.com/cairnobs/cairnobs/internal/version"
+	"github.com/cairnobs/cairnobs/internal/weblog"
 )
 
 // runHelper serves the read-only Docker gate on a unix socket. It runs as
@@ -34,7 +35,7 @@ func runHelper(args []string) error {
 	listen := fs.String("listen", "/run/obs-beacon/helper.sock", "unix socket to serve on")
 	dockerSock := fs.String("docker", "/var/run/docker.sock", "Docker's socket")
 	group := fs.String("group", "obs-beacon", "group allowed to use the socket (empty: owner only)")
-	config := fs.String("config", "/etc/obs-beacon/agent.yaml", "the agent's config, read for cert_reload (the agent's word isn't taken)")
+	config := fs.String("config", "/etc/obs-beacon/agent.yaml", "the agent's config, read for cert_reload and web_logs (the agent's word isn't taken)")
 	_ = fs.Parse(args)
 
 	_ = os.Remove(*listen)
@@ -102,6 +103,21 @@ func runHelper(args []string) error {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"files": files.Read(globs)})
 	})
+	// Web server logs: running counts and cleaned-up crit, alert and emerg
+	// messages from the files agent.yaml's web_logs names, read here on each
+	// request (the agent's word isn't taken), never a line.
+	tailer := weblog.NewTailer()
+	mux.HandleFunc("GET "+docker.WebLogsPath, func(w http.ResponseWriter, r *http.Request) {
+		cfg, err := weblog.ReadConfig(*config)
+		var rd weblog.Reading
+		if err != nil {
+			rd = weblog.Reading{Access: []weblog.AccessCount{}, Errors: []weblog.ErrorCount{}, Problems: []string{"can't read web_logs: " + err.Error()}}
+		} else {
+			rd = tailer.Read(cfg)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(rd)
+	})
 	// The one thing it changes: reloading a unit for a renewed certificate,
 	// only as agent.yaml's cert_reload allows, read here on each request
 	// (docs/cert-rotation.md, step 2). One at a time.
@@ -141,7 +157,7 @@ func runHelper(args []string) error {
 		defer cancel()
 		_ = srv.Shutdown(sctx)
 	}()
-	log.Printf("obs-beacon-agent helper %s: read-only Docker gate, map sample, libvirt domains, certificate files and cert_reload on %s", version.Version, *listen)
+	log.Printf("obs-beacon-agent helper %s: read-only Docker gate, map sample, libvirt domains, certificate files, web logs and cert_reload on %s", version.Version, *listen)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
