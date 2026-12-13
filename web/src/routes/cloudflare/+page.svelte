@@ -153,7 +153,7 @@
 								{#if z.traffic}
 									<td class="r mono">{z.traffic.requests.toLocaleString()}</td>
 									<td class="r">{#if z.traffic.errors}{@const sev = errSev(z.traffic)}{@const word = `${z.traffic.errors} · ${((100 * z.traffic.errors) / z.traffic.requests).toFixed(1)}%`}{#if sev === 'off'}<span class="mono">{word}</span>{:else}<Status s={sev} {word} />{/if}{#if z.traffic.error_hosts[0]}<div class="sub">{z.traffic.error_hosts[0].host}</div>{/if}{:else}<span class="mono sub">0</span>{/if}</td>
-									<td class="r mono" title="{z.traffic.blocked_day} in the 24 hours before">{z.traffic.blocked}</td>
+									<td class="r mono" title="{z.traffic.blocked_day} in the 24 hours before; {z.traffic.solved ?? 0} got past a challenge">{z.traffic.blocked}</td>
 								{:else}
 									<td class="r sub" colspan="3">—</td>
 								{/if}

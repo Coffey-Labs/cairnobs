@@ -178,7 +178,7 @@ export interface Incident {
 export interface AlertChannel { id: string; type: string; min: string }
 export interface CfOrigin { name: string; address: string; enabled: boolean; healthy: boolean; reason?: string; code?: number; rtt?: string }
 export interface CfPool { name: string; enabled: boolean; healthy: boolean; origins: CfOrigin[] }
-export interface CfTraffic { requests: number; errors: number; error_hosts: { host: string; count: number }[]; blocked: number; blocked_day: number }
+export interface CfTraffic { requests: number; errors: number; error_hosts: { host: string; count: number }[]; blocked: number; blocked_day: number; solved?: number }
 export interface CfZone { name: string; ssl: string; certs: { type: string; status: string; hosts: string[]; expires?: string }[]; load_balancers: string[]; traffic?: CfTraffic; dns_records: number }
 export interface Cloudflare {
 	configured: boolean;

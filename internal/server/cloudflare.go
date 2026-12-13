@@ -84,7 +84,7 @@ func (srv *Server) cloudflareConditions(now time.Time) []Condition {
 			if t.Blocked >= cfg.BlockMin && float64(t.Blocked) >= cfg.BlockFactor*usual {
 				out = append(out, Condition{Key: "cloudflare/blocks/" + z.Name, Severity: "warning",
 					Title:  fmt.Sprintf("Cloudflare is blocking a lot of %s traffic", z.Name),
-					Detail: fmt.Sprintf("%d requests blocked or challenged in the last 15 minutes; usually about %.0f. An attack, a bot, or a rule catching real visitors.", t.Blocked, usual), Href: href})
+					Detail: fmt.Sprintf("%d requests blocked or challenged in the last 15 minutes; usually about %.0f. %s", t.Blocked, usual, solvedSays(t.Solved)), Href: href})
 			}
 		}
 		if added, removed := srv.dns.diff(z.Name, records(z.Records)); len(added)+len(removed) > 0 {
@@ -128,6 +128,15 @@ func (srv *Server) cloudflareConditions(now time.Time) []Condition {
 		}
 	}
 	return out
+}
+
+// solvedSays reads the solved challenges for a spike of blocks: people
+// solve challenges, and most bots don't.
+func solvedSays(solved int) string {
+	if solved == 0 {
+		return "None got past a challenge, so it's a bot or an attack, not people."
+	}
+	return fmt.Sprintf("%s got past a challenge, so some are likely people: check that a rule isn't catching real visitors.", plural(solved, "request", "requests"))
 }
 
 // times says how many times usual a rate is: "12×", or "2.5×" below ten.
