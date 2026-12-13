@@ -108,7 +108,7 @@ func TestCloudflareTraffic(t *testing.T) {
 		zone("warn.org", cloudflare.Traffic{Requests: 1000, Errors: 60, ErrorHosts: []cloudflare.HostCount{{Host: "git.warn.org", Count: 50}}}), // 6%
 		zone("down.org", cloudflare.Traffic{Requests: 200, Errors: 120}),                                                                        // 60%
 		zone("attack.org", cloudflare.Traffic{Requests: 5000, Blocked: 900, BlockedDay: 960}),                                                   // usual 10 per 15 min
-		zone("noisy.org", cloudflare.Traffic{Requests: 5000, Blocked: 900, BlockedDay: 96 * 200}),                                               // always this busy
+		zone("noisy.org", cloudflare.Traffic{Requests: 5000, Blocked: 900, BlockedDay: 96 * 200, Solved: 40}),                                   // always this busy
 		// usual 1000 per 15 min let through; 12000 now, mostly to git: a surge
 		zone("flood.org", cloudflare.Traffic{Requests: 12000, RequestsDay: 96 * 1000, Hosts: []cloudflare.HostCount{{Host: "git.flood.org", Count: 11000}}}),
 		zone("busy.org", cloudflare.Traffic{Requests: 4000, RequestsDay: 96 * 1000}),                                 // 4×: not yet
@@ -123,6 +123,12 @@ func TestCloudflareTraffic(t *testing.T) {
 	}
 	if !strings.Contains(conds[0].Detail, "most on git.warn.org (50)") || conds[0].Title != "warn.org: 6% of requests failing" {
 		t.Fatalf("detail: %+v", conds[0])
+	}
+	if c := conds[2]; !strings.HasSuffix(c.Detail, "usually about 10. None got past a challenge, so it's a bot or an attack, not people.") {
+		t.Fatalf("blocks: %+v", c)
+	}
+	if got := solvedSays(1); got != "1 request got past a challenge, so some are likely people: check that a rule isn't catching real visitors." {
+		t.Fatalf("solvedSays(1) = %q", got)
 	}
 	if c := conds[3]; c.Title != "flood.org traffic is 12× usual" || !strings.Contains(c.Detail, "12000 requests reached the origins") ||
 		!strings.Contains(c.Detail, "usually about 1000, most for git.flood.org (11000)") {

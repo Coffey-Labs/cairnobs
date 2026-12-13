@@ -129,6 +129,11 @@ type Traffic struct {
 	ErrorHosts []HostCount `json:"error_hosts"` // where the 5xx were, most first
 	Blocked    int         `json:"blocked"`     // blocked or challenged by Cloudflare itself
 	BlockedDay int         `json:"blocked_day"` // the 24 hours before the window
+	// Solved is the requests in the window that got past a challenge: one
+	// solved then, or a cookie from one solved earlier. People solve
+	// challenges and most bots don't, so it tells a rule catching visitors
+	// from one holding off a bot.
+	Solved int `json:"solved"`
 	// RequestsDay is every request in the 24 hours before the window, for
 	// the surge baseline; Hosts are where the requests Cloudflare let
 	// through went, busiest first, at most three.
@@ -617,6 +622,9 @@ func (w *Watcher) traffic(ctx context.Context, token string, zones []Zone, ids m
 				} else {
 					passed[g.Dim.Host] += g.Count
 				}
+				if solvedChallenge(g.Dim.Action) {
+					t.Solved += g.Count
+				}
 			}
 			for _, g := range z.Day {
 				t.BlockedDay += g.Count
@@ -667,6 +675,13 @@ var blockingActions = []string{
 // blocking is a security action that answered the request at the edge.
 func blocking(action string) bool {
 	return slices.Contains(blockingActions, action)
+}
+
+// solvedChallenge says a request got past a challenge: challenge_solved,
+// managed_challenge_non_interactive_solved and the other *_solved, or
+// *_bypassed, a request carrying the clearance from one solved earlier.
+func solvedChallenge(action string) bool {
+	return strings.HasSuffix(action, "_solved") || strings.HasSuffix(action, "_bypassed")
 }
 
 type zoneRow struct {

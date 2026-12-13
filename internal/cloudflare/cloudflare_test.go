@@ -164,6 +164,9 @@ func TestReadsEverything(t *testing.T) {
 		t.Fatalf("traffic: %+v %q", tr, s.TrafficError)
 	}
 	// Let through: 150+10+700+9 to example.org, 20 to git; the blocks don't count.
+	if tr.Solved != 9 { // the bypassed request carried an earlier solve
+		t.Fatalf("solved: %d", tr.Solved)
+	}
 	if tr.RequestsDay != 96000 || len(tr.Hosts) != 2 || tr.Hosts[0] != (HostCount{"example.org", 869}) || tr.Hosts[1] != (HostCount{"git.example.org", 20}) {
 		t.Fatalf("surge fields: %+v", tr)
 	}

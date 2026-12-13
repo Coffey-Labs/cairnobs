@@ -505,7 +505,7 @@ message; changed settings are polled at once.
 | an edge certificate isn't active | Warning |
 | an edge certificate expires within `cert_warn_days` / `cert_critical_days` | Warning / Critical |
 | 5xx answers are `error_warn_pct` / `error_critical_pct` of a zone's last 15 minutes, and at least `error_min` | Warning / Critical, naming the busiest host |
-| Cloudflare's own security blocked or challenged at least `block_min` requests in 15 minutes, and `block_factor` times the day before's average | Warning |
+| Cloudflare's own security blocked or challenged at least `block_min` requests in 15 minutes, and `block_factor` times the day before's average | Warning, saying how many got past a challenge (solved then, or carrying an earlier solve): none means a bot or an attack, some means a rule may be catching people |
 | Cloudflare let at least `surge_min` requests through to the origins in 15 minutes, and `surge_factor` times the day before's average | Warning, naming the busiest host |
 | a zone's DNS records differ from the last accepted set | Warning until the change is undone or accepted on the Cloudflare page |
 | the API can't be read for 3 polls in a row | Warning; the last good reading stays on screen |
