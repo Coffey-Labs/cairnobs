@@ -230,6 +230,7 @@
 								<td class="cellr">
 									{#if !c.from.includes(h)}<span class="sub">—</span>
 									{:else if !r}<Status s="waiting" word="No result" />
+									{:else if r.challenged}<span title="Cloudflare answered with its challenge, so the check can't see the site · {ago(r.at)} ({utc(r.at)})"><Status s="waiting" word="Cloudflare challenge" /></span>
 									{:else if r.ok}<span title="{r.answer ?? ''} · {ago(r.at)} ({utc(r.at)})"><Status s="good" word={cell(r)} /></span>
 									{:else}<span title="{r.error} · {ago(r.at)}"><Status s="critical" word="Failing" /></span><div class="sub det">{r.error}</div>{/if}
 								</td>

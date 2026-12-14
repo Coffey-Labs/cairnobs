@@ -173,6 +173,9 @@ type CheckResult struct {
 	CertExpires time.Time `json:"cert_expires,omitzero"` // TLS certificate seen, if any
 	Cert        *Cert     `json:"cert,omitempty"`        // the certificate seen, described (from agents that send it)
 	Loss        int       `json:"loss_pct,omitempty"`    // ping
+	// http: Cloudflare answered with its challenge page instead of the
+	// site, so the check couldn't see past it. OK is true: it isn't down.
+	Challenged bool `json:"challenged,omitempty"`
 }
 
 // Cert is a certificate's public parts, as the inventory keeps them

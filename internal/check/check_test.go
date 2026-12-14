@@ -52,6 +52,12 @@ func TestHTTP(t *testing.T) {
 			http.Redirect(w, r, "/", http.StatusMovedPermanently)
 		case "/slow":
 			time.Sleep(300 * time.Millisecond)
+		case "/challenge":
+			w.Header().Set("Cf-Mitigated", "challenge")
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte("<title>Just a moment...</title>"))
+		case "/blocked":
+			w.WriteHeader(http.StatusForbidden)
 		}
 	}))
 	defer srv.Close()
@@ -68,6 +74,13 @@ func TestHTTP(t *testing.T) {
 	}
 	if r := Run(ctx, spec(t, Spec{ID: "moved200", HTTP: srv.URL + "/moved"})); r.OK || r.Error != "HTTP 301, expected 200" {
 		t.Fatalf("redirect as failure: %+v", r)
+	}
+	// Cloudflare's challenge page isn't the site failing; a block is.
+	if r := Run(ctx, spec(t, Spec{ID: "challenge", HTTP: srv.URL + "/challenge", Contains: "Coffey Labs"})); !r.OK || !r.Challenged || r.Status != 403 || r.Error != "" {
+		t.Fatalf("challenge: %+v", r)
+	}
+	if r := Run(ctx, spec(t, Spec{ID: "blocked", HTTP: srv.URL + "/blocked"})); r.OK || r.Challenged || r.Error != "HTTP 403, expected 200" {
+		t.Fatalf("block: %+v", r)
 	}
 	if r := Run(ctx, spec(t, Spec{ID: "slow", HTTP: srv.URL + "/slow", Timeout: 100 * time.Millisecond, Every: time.Minute})); r.OK || r.Error != "timed out" {
 		t.Fatalf("timeout: %+v", r)

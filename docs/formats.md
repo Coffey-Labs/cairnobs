@@ -886,6 +886,14 @@ from hostN only" and doesn't alert. Results from a host that has gone
 silent don't count. Certificates warn and go critical by the soonest
 expiry any host saw.
 
+A web check that gets Cloudflare's challenge page (a 403 marked
+`cf-mitigated: challenge`) instead of the site isn't failing: Cloudflare
+answered without asking the site, so the check can't tell whether it's
+up. The result is marked `challenged` and counts as passing, and when
+every host got the challenge the Checks page says "Behind a Cloudflare
+challenge" rather than "Up". A Cloudflare block has no such mark and
+still fails.
+
 Block lists: a list that answers 127.255.255.x is refusing our resolver,
 not listing us (Spamhaus does this for public and hosting resolvers; it
 needs its own resolver or a Spamhaus key), so it's noted and not counted.

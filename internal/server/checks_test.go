@@ -98,6 +98,36 @@ func TestChecksNeedTwoHostsToAgree(t *testing.T) {
 	}
 }
 
+// A Cloudflare challenge in front of a site isn't the site being down.
+func TestChecksBehindCloudflareChallenge(t *testing.T) {
+	srv, _ := checkServer(t)
+	now := time.Now()
+	ch := report.CheckResult{ID: "site", OK: true, Status: 403, Challenged: true}
+	for _, h := range []string{"node1", "node2", "node3"} {
+		srv.store.Put(h, results(now, ch), now)
+	}
+	views, conds := srv.judgeChecks(now)
+	v := viewOf(t, views, "site")
+	if v.Status != "good" || v.Word != "Behind a Cloudflare challenge" || !strings.Contains(v.Detail, "answered node1, node2, node3 with its challenge") {
+		t.Fatalf("every host challenged: %+v", v)
+	}
+	if len(conds) != 0 {
+		t.Fatalf("conditions: %s", keys(conds))
+	}
+	// One host past the challenge (or not challenged) sees the site: Up.
+	srv.store.Put("node2", results(now, report.CheckResult{ID: "site", OK: true, Status: 200}), now)
+	views, _ = srv.judgeChecks(now)
+	if v := viewOf(t, views, "site"); v.Status != "good" || v.Word != "Up" {
+		t.Fatalf("one host sees it: %+v", v)
+	}
+	// Real failures still count: two hosts timing out is down.
+	srv.store.Put("node1", results(now, report.CheckResult{ID: "site", Error: "timed out"}), now)
+	srv.store.Put("node3", results(now, report.CheckResult{ID: "site", Error: "timed out"}), now)
+	if _, conds := srv.judgeChecks(now); keys(conds) != "critical:check/site" {
+		t.Fatalf("down behind it: %s", keys(conds))
+	}
+}
+
 func TestAgentGetsItsChecks(t *testing.T) {
 	srv, toks := checkServer(t)
 	h := srv.AgentHandler()

@@ -214,7 +214,7 @@ export interface Akamai {
 	hosts?: Record<string, string>; certs?: Record<string, { status: Severity; word: string; weak?: string }>; dns_changes?: Record<string, { added: string[]; removed: string[] }>; conditions?: Attention[]; every_s: number;
 	error_warn_pct?: number; error_critical_pct?: number; error_min?: number;
 }
-export interface CheckResult { id: string; at: string; ok: boolean; error?: string; ms: number; status?: number; answer?: string; cert_expires?: string; loss_pct?: number }
+export interface CheckResult { id: string; at: string; ok: boolean; error?: string; ms: number; status?: number; answer?: string; cert_expires?: string; loss_pct?: number; challenged?: boolean }
 export interface CheckView { id: string; name: string; kind: string; target: string; status: string; word: string; detail?: string; cert_days?: number; results: Record<string, CheckResult>; from: string[] }
 export interface Checks { checks: CheckView[]; configured: boolean; source: Source; file: string }
 /** Where a section comes from: a config file (read-only here), the UI (kept in the database), or nowhere (no database). */
