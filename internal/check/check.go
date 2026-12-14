@@ -252,6 +252,12 @@ func runHTTP(ctx context.Context, s Spec, r *report.CheckResult) error {
 	if err != nil && s.Contains != "" {
 		return fmt.Errorf("reading the page: %w", err)
 	}
+	if resp.StatusCode != s.Status && challenged(resp) {
+		// Cloudflare answered for the site, without asking it: the
+		// check can't see past the challenge, and the site isn't down.
+		r.Challenged = true
+		return nil
+	}
 	if resp.StatusCode != s.Status {
 		return fmt.Errorf("HTTP %d, expected %d", resp.StatusCode, s.Status)
 	}
@@ -259,6 +265,13 @@ func runHTTP(ctx context.Context, s Spec, r *report.CheckResult) error {
 		return fmt.Errorf("the page doesn't contain %q", s.Contains)
 	}
 	return nil
+}
+
+// challenged says whether an answer is Cloudflare's challenge page (a
+// Managed, JS or interactive challenge), which Cloudflare marks with
+// cf-mitigated: challenge. A block has no such header and still fails.
+func challenged(resp *http.Response) bool {
+	return strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge")
 }
 
 func runTCP(ctx context.Context, s Spec, r *report.CheckResult) error {

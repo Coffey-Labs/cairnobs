@@ -222,7 +222,7 @@ func (srv *Server) judgeChecks(now time.Time) ([]CheckView, []Condition) {
 		if len(v.From) == 0 {
 			v.From = hosts
 		}
-		var failing, passing []string
+		var failing, passing, challenged []string
 		var soonest time.Time
 		for host, res := range latest[s.ID] {
 			if now.Sub(res.At) > 2*s.Every+srv.cfg.StaleAfter {
@@ -231,6 +231,9 @@ func (srv *Server) judgeChecks(now time.Time) ([]CheckView, []Condition) {
 			v.Results[host] = res
 			if res.OK {
 				passing = append(passing, host)
+				if res.Challenged {
+					challenged = append(challenged, host)
+				}
 			} else {
 				failing = append(failing, host)
 			}
@@ -255,6 +258,12 @@ func (srv *Server) judgeChecks(now time.Time) ([]CheckView, []Condition) {
 		case len(failing) == 1:
 			v.Status, v.Word = "warning", "Failing from "+failing[0]+" only"
 			v.Detail = firstErr + ". Not alerting: the other hosts reach it."
+		case len(challenged) == len(passing):
+			// Not down, but not seen either: Cloudflare answered every host
+			// with its challenge, without asking the site.
+			sort.Strings(challenged)
+			v.Status, v.Word = "good", "Behind a Cloudflare challenge"
+			v.Detail = fmt.Sprintf("Cloudflare answered %s with its challenge, so this check can't see the site until the challenge is off. Not counted as down.", strings.Join(challenged, ", "))
 		default:
 			v.Status, v.Word = "good", "Up"
 		}
