@@ -51,6 +51,7 @@ type Server struct {
 	joined    map[string]state.JoinedAgent // agents that joined with a token, by name
 	cf        *cloudflare.Watcher
 	mit       *mitigator // Cairn OBS's Cloudflare challenge; nil when not set up
+	autoMem   autoStore  // auto's episodes when there's no database
 	ak        *akamai.Watcher
 	mail      *mailmon.Watcher
 	local     *localDir   // the local directory, when signin.providers has one

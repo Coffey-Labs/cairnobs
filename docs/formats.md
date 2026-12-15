@@ -507,7 +507,7 @@ message; changed settings are polled at once.
 | 5xx answers are `error_warn_pct` / `error_critical_pct` of a zone's last 15 minutes, and at least `error_min` | Warning / Critical, naming the busiest host |
 | Cloudflare's own security blocked or challenged at least `block_min` requests in 15 minutes, and `block_factor` times the day before's average | Warning, saying how many got past a challenge (solved then, or carrying an earlier solve): none means a bot or an attack, some means a rule may be catching people. Not while Cairn OBS's own challenge is on in the zone: its alert says it |
 | Cloudflare let at least `surge_min` requests through to the origins in 15 minutes, and `surge_factor` times the day before's average | Warning, naming the busiest host, and offering the challenge when that host is listed under `mitigation` |
-| Cairn OBS's challenge is on in a zone | Warning, until it comes down: the channels that follow incidents hear it go on and come off |
+| Cairn OBS's challenge is on in a zone | Warning, until it comes down: the channels that follow incidents hear it go on and come off; when `auto` put it on, it says why |
 | Cairn OBS's challenge was switched off in Cloudflare's dashboard | Warning; obs-beacond leaves the rule alone |
 | Cloudflare refuses a change to Cairn OBS's challenge for 3 minutes | Warning; a challenge that's on stays on |
 | a zone's DNS records differ from the last accepted set | Warning until the change is undone or accepted on the Cloudflare page |
@@ -534,6 +534,26 @@ and obs-beacond takes it down again. It never blocks.
   blocked requests stay above twice what they were before it (or
   `block_min`), it's renewed when its time is up, up to this long in all.
   `calm` (1h): it comes down early after this long back to normal.
+- `auto`, per zone: `dry-run` or `on` (default `off`). It goes on by
+  itself for a listed host when three readings agree for `agree_for` (5m):
+  Cloudflare sees the zone surge (the surge alert's `surge_min` and
+  `surge_factor`) with the host the busiest; the host's own access log,
+  sent by an agent on the origin, surges too (`web_logs`' `surge_min` and
+  `surge_factor`, summed over every agent that has the site); and the site
+  is failing: the log's 5xx share at `web_logs`' `error_warn_pct`, or
+  Cloudflare's for the zone when most of its 5xx are the host's. A launch
+  or a link from a big site surges without failing, so it doesn't count.
+  `dry-run` changes nothing: it records in the audit log when it would
+  have put it on and why, and again when the readings stop agreeing, and
+  the Cloudflare page shows each host's readings and the last time.
+  `on` puts it on, with everything above, and its alert says it went on
+  by itself and why. An admin can take it down at any time; it then stays
+  off for that host until none of the three is up, which goes in the
+  audit log too. Start with `dry-run`: what counts gets tuned from what
+  it records.
+- A host's `site` names its access log for `auto`, as the host page shows
+  it; default its name with the dots as dashes (`git.example.org` is
+  `git-example-org`, from `git-example-org_access.log`).
 
 It's one rule per zone in the zone's custom rules (the
 `http_request_firewall_custom` phase), with the ref

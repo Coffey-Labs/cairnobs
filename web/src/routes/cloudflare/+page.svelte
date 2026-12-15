@@ -2,7 +2,7 @@
 	import Icon from '$lib/Icon.svelte';
 	import Panel from '$lib/Panel.svelte';
 	import Status from '$lib/Status.svelte';
-	import { get, post, send, SignedOut, type Cloudflare, type CfOrigin, type CfTraffic, type Severity } from '$lib/api';
+	import { get, post, send, SignedOut, type Cloudflare, type CfAuto, type CfSignal, type CfOrigin, type CfTraffic, type Severity } from '$lib/api';
 	import { live } from '$lib/live.svelte';
 	import { ago, duration, utc } from '$lib/format';
 
@@ -78,6 +78,14 @@
 		}
 	}
 	const ch = $derived(data?.challenge?.configured ? data.challenge : null);
+	const anyAuto = $derived(ch?.hosts?.some((h) => h.auto) ?? false);
+	// What auto is doing for a host, in a few words.
+	function autoWord(a: CfAuto): string {
+		if (a.held) return `Held off since ${utc(a.held)}, till traffic is normal`;
+		if (a.fired) return `${a.mode === 'on' ? 'Put it on' : 'Would have put it on'} at ${utc(a.fired)}`;
+		if (a.agree_since) return `All three agree, for ${ago(a.agree_since).replace(' ago', '')} of ${duration(ch?.agree_for_s ?? 0)}`;
+		return a.last ? `Watching; last ${a.mode === 'on' ? 'went on' : 'would have gone on'} ${ago(a.last)}` : 'Watching';
+	}
 	const changes = $derived(Object.entries(data?.dns_changes ?? {}));
 	const statusSev = (i: string): Severity => (i === 'none' ? 'good' : i === 'minor' ? 'warning' : i === 'unknown' ? 'off' : 'serious');
 	const snap = $derived(data?.snapshot);
@@ -134,7 +142,7 @@
 			<Panel title="Cairn OBS challenge" aside="{ch.hosts?.filter((h) => h.on).length ?? 0} on" flush>
 				<div class="tbl-wrap flat">
 					<table class="tbl">
-						<thead><tr><th>Host</th><th>Covers</th><th>State</th><th class="r"></th></tr></thead>
+						<thead><tr><th>Host</th><th>Covers</th><th>State</th>{#if anyAuto}<th>By itself</th>{/if}<th class="r"></th></tr></thead>
 						<tbody>
 							{#each ch.hosts ?? [] as h (h.host)}
 								<tr>
@@ -145,6 +153,20 @@
 										{:else if h.offered}<Status s="warning" word="An alert names it" />
 										{:else}<Status s="off" word="Off" />{/if}
 									</td>
+									{#if anyAuto}
+										<td class="sub">
+											{#if h.auto}
+												<div><b>{h.auto.mode === 'on' ? 'On' : 'Dry run'}</b>{' · '}{autoWord(h.auto)}</div>
+												<div class="sig">
+													{#each [['Cloudflare surge', h.auto.edge], ['Its log surge', h.auto.origin], ['5xx', h.auto.errors]] as [name, s] (name)}
+														{@const sg = s as CfSignal}
+														<span class:up={sg.up} title={sg.says}>{sg.up ? '●' : '○'} {name}</span>
+													{/each}
+												</div>
+												{#if h.auto.last_why && (h.auto.fired || h.auto.last)}<div class="why" title={h.auto.last_why}>{h.auto.last_why}</div>{/if}
+											{:else}Off{/if}
+										</td>
+									{/if}
 									<td class="r">
 										{#if live.session?.role === 'admin'}
 											{#if h.on}
@@ -161,7 +183,7 @@
 					</table>
 				</div>
 			</Panel>
-			<p class="foot-note">A Managed Challenge, never a block, in Cloudflare's custom rules as one rule per zone with the ref cairnobs_mitigation; your own rules are left as they are. It stays on {duration(ch.lasts_s ?? 0)}, is renewed while blocked requests stay high (up to {duration(ch.most_s ?? 0)} in all), and comes down after {duration(ch.calm_s ?? 0)} back to normal. Only admins can put it on or take it down.</p>
+			<p class="foot-note">A Managed Challenge, never a block, in Cloudflare's custom rules as one rule per zone with the ref cairnobs_mitigation; your own rules are left as they are. It stays on {duration(ch.lasts_s ?? 0)}, is renewed while blocked requests stay high (up to {duration(ch.most_s ?? 0)} in all), and comes down after {duration(ch.calm_s ?? 0)} back to normal. Only admins can put it on or take it down.{#if anyAuto}{' '}By itself, it goes on when Cloudflare sees the zone surge with the host the busiest, the site's own access log surges too, and the site answers with 5xx, all three for {duration(ch.agree_for_s ?? 0)}; in a dry run it only records when it would have, in the audit log and here. Taken down by an admin, it stays off for that host until its traffic is normal again.{/if}</p>
 		</div>
 	{/if}
 
@@ -239,6 +261,9 @@
 	.rec { font-size: 13px; overflow-wrap: anywhere; }
 	.rec.del { color: var(--muted-fg); text-decoration: line-through; }
 	.rec.add { color: var(--foreground); }
+	.sig { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; font-size: 12px; }
+	.sig .up { color: var(--warning); }
+	.why { font-size: 12px; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.sm { height: 30px; padding: 0 12px; font-size: 13px; }
 	:global(.panel) + :global(.panel) { margin-top: 16px; }
 	:global(.panel) .empty { padding: 20px; }

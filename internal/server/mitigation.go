@@ -311,6 +311,11 @@ func (srv *Server) challengeConditions(now time.Time) []Condition {
 		}
 		detail := fmt.Sprintf("A Managed Challenge on %s until %s UTC, renewed while the attack goes on (up to %s in all), and taken down after %s back to normal.",
 			what, c.Until.UTC().Format("15:04"), short(mc.Most), short(mc.Calm))
+		for _, h := range c.Hosts {
+			if why := srv.autoFired(zone, h); why != "" {
+				detail += fmt.Sprintf(" It went on %s by itself (%s).", h, why)
+			}
+		}
 		if t := zoneTraffic(snap, zone); t != nil {
 			detail += fmt.Sprintf(" %d requests blocked or challenged in the last 15 minutes (about %d before it), %d got past a challenge.", t.Blocked, c.Usual, t.Solved)
 		}
@@ -377,7 +382,8 @@ type challengeView struct {
 	Never   []string   `json:"never"`
 	On      bool       `json:"on"`
 	Until   *time.Time `json:"until,omitempty"`
-	Offered bool       `json:"offered"` // an alert names it
+	Offered bool       `json:"offered"`        // an alert names it
+	Auto    *autoView  `json:"auto,omitempty"` // its zone has auto on or in dry run
 }
 
 func (srv *Server) challengeViews() map[string]any {
@@ -388,6 +394,7 @@ func (srv *Server) challengeViews() map[string]any {
 	snap := srv.cf.Snapshot()
 	known := zoneNames(snap)
 	off := offered(snap, srv.cf.Config())
+	auto := srv.autoViews(snap, time.Now())
 	hosts := []challengeView{}
 	for h, c := range mc.Hosts {
 		v := challengeView{Host: h, Zone: mc.ZoneOf(h, known), Paths: nonNilStrings(c.Paths), Never: c.Never}
@@ -395,11 +402,15 @@ func (srv *Server) challengeViews() map[string]any {
 			v.On, v.Until = true, &r.Until
 		}
 		v.Offered = !v.On && off[h]
+		if a, ok := auto[h]; ok {
+			v.Auto = &a
+		}
 		hosts = append(hosts, v)
 	}
 	sort.Slice(hosts, func(i, j int) bool { return hosts[i].Host < hosts[j].Host })
 	return map[string]any{"configured": true, "hosts": hosts,
-		"lasts_s": int(mc.Lasts / time.Second), "calm_s": int(mc.Calm / time.Second), "most_s": int(mc.Most / time.Second)}
+		"lasts_s": int(mc.Lasts / time.Second), "calm_s": int(mc.Calm / time.Second), "most_s": int(mc.Most / time.Second),
+		"agree_for_s": int(mc.AgreeFor / time.Second)}
 }
 
 func (srv *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
@@ -422,7 +433,7 @@ func (srv *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}
-		srv.audit(who, "took down the Cloudflare challenge", host)
+		srv.audit(who, "took down the Cloudflare challenge", host+srv.autoTakenDown(srv.mit.ed.Config().ZoneOf(host, zoneNames(snap)), host, now))
 		writeJSON(w, http.StatusOK, map[string]any{"host": host, "on": false})
 		return
 	}
@@ -431,6 +442,7 @@ func (srv *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
+	srv.autoPutOn(host)
 	srv.audit(who, "put a Cloudflare challenge on", fmt.Sprintf("%s until %s UTC", host, c.Until.UTC().Format("15:04")))
 	writeJSON(w, http.StatusOK, map[string]any{"host": host, "on": true, "until": c.Until})
 }

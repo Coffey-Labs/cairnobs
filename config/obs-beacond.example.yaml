@@ -189,3 +189,6 @@ cloudflare:
   #       never: ["/api/", ".git/", "/raw/"]   # programs, not browsers; /.well-known/ is always added
   #     www.example.org:
   #       paths: ["/search"]      # only these paths
+  #   auto:                       # per zone: dry-run records when it would have gone on, on does it
+  #     example.org: dry-run      # Cloudflare surge + the site's log surge + its 5xx share, all agreeing
+  #   agree_for: 5m               # for this long

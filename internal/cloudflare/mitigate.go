@@ -30,6 +30,39 @@ type Mitigation struct {
 	Most      time.Duration `yaml:"most"`  // renewed while the attack goes on, up to this long in all; default 24h
 	// Hosts that may be challenged. A host not listed never is.
 	Hosts map[string]MitigationHost `yaml:"hosts"`
+	// Auto lets the challenge go on by itself, per zone (cairnobs #94):
+	// "dry-run" only records when it would have, "on" does it; "off", or a
+	// zone left out, never does. It goes on when the zone's surge, the
+	// site's surge in its own access log and its 5xx share all agree for
+	// AgreeFor.
+	Auto map[string]string `yaml:"auto"`
+	// AgreeFor is how long the three must agree; default 5m.
+	AgreeFor time.Duration `yaml:"agree_for"`
+}
+
+// Auto modes.
+const (
+	AutoOff    = "off"
+	AutoDryRun = "dry-run"
+	AutoOn     = "on"
+)
+
+// AutoMode is a zone's auto setting: AutoOff when it isn't set.
+func (m Mitigation) AutoMode(zone string) string {
+	if v := m.Auto[zone]; v != "" {
+		return v
+	}
+	return AutoOff
+}
+
+// SiteOf is the web log site a listed host's own traffic is in: its site
+// setting, else its name with the dots as dashes, the way
+// git-example-org_access.log names git.example.org.
+func (m Mitigation) SiteOf(host string) string {
+	if s := m.Hosts[host].Site; s != "" {
+		return s
+	}
+	return strings.ReplaceAll(host, ".", "-")
 }
 
 // MitigationHost says which of a host's paths a challenge may cover.
@@ -43,6 +76,10 @@ type MitigationHost struct {
 	// HTTPS, APIs, raw files, webhooks). "/.well-known/" is always added, for
 	// ACME and the like. Default ["/api/"].
 	Never []string `yaml:"never"`
+	// Site is the host's site in the web logs agents send (the access log's
+	// name, as the host page shows it), for auto; default the host's name
+	// with the dots as dashes.
+	Site string `yaml:"site"`
 }
 
 // RuleRef is the ref of the one rule obs-beacond keeps in a zone.
@@ -58,6 +95,9 @@ func (m *Mitigation) Defaults() {
 	}
 	if m.Most == 0 {
 		m.Most = 24 * time.Hour
+	}
+	if m.AgreeFor == 0 {
+		m.AgreeFor = 5 * time.Minute
 	}
 	for h, c := range m.Hosts {
 		if c.Never == nil {
@@ -80,6 +120,21 @@ func (m Mitigation) Check() error {
 	}
 	if m.Most < m.Lasts {
 		return fmt.Errorf("cloudflare.mitigation: most (%s) is shorter than lasts (%s)", m.Most, m.Lasts)
+	}
+	for z, v := range m.Auto {
+		if v != AutoOff && v != AutoDryRun && v != AutoOn {
+			return fmt.Errorf("cloudflare.mitigation.auto: %s: %q isn't off, dry-run or on", z, v)
+		}
+		in := false
+		for h, c := range m.Hosts {
+			in = in || c.Zone == z || c.Zone == "" && (h == z || strings.HasSuffix(h, "."+z))
+		}
+		if !in && v != AutoOff {
+			return fmt.Errorf("cloudflare.mitigation.auto: no listed host is in zone %s", z)
+		}
+	}
+	if m.AgreeFor < 0 {
+		return errors.New("cloudflare.mitigation: agree_for can't be negative")
 	}
 	for h, c := range m.Hosts {
 		if !hostName.MatchString(h) {
