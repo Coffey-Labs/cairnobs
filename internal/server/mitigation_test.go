@@ -13,7 +13,7 @@ import (
 )
 
 // mitServer is cfServer with a mitigation set up against a fake Cloudflare.
-func mitServer(t *testing.T, s cloudflare.Snapshot) (*Server, *cloudflare.FakeRules) {
+func mitServer(t *testing.T, s cloudflare.Snapshot, set ...func(*cloudflare.Mitigation)) (*Server, *cloudflare.FakeRules) {
 	t.Helper()
 	srv, _ := testServer(t, true)
 	dir := t.TempDir()
@@ -24,8 +24,12 @@ func mitServer(t *testing.T, s cloudflare.Snapshot) (*Server, *cloudflare.FakeRu
 		Rules: map[string][]cloudflare.FakeRule{"z1": {{ID: "theirs", Action: "block", Expression: "ip.src eq 192.0.2.1", Enabled: true}}}}
 	fake := httptest.NewServer(f)
 	t.Cleanup(fake.Close)
-	w, err := cloudflare.New(cloudflare.Config{TokenFile: ro, API: fake.URL, Mitigation: &cloudflare.Mitigation{TokenFile: rw,
-		Hosts: map[string]cloudflare.MitigationHost{"git.example.org": {Never: []string{"/api/", ".git/"}}, "www.example.org": {}}}})
+	m := &cloudflare.Mitigation{TokenFile: rw,
+		Hosts: map[string]cloudflare.MitigationHost{"git.example.org": {Never: []string{"/api/", ".git/"}}, "www.example.org": {}}}
+	for _, f := range set {
+		f(m)
+	}
+	w, err := cloudflare.New(cloudflare.Config{TokenFile: ro, API: fake.URL, Mitigation: m})
 	if err != nil {
 		t.Fatal(err)
 	}
