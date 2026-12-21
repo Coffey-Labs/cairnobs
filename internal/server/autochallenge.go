@@ -260,7 +260,7 @@ func (srv *Server) autoHosts(snap cloudflare.Snapshot) []autoHost {
 func (srv *Server) hostSignals(a autoHost, snap cloudflare.Snapshot, sites map[string]*siteReading) autoSignals {
 	mc := srv.mit.ed.Config()
 	site := mc.SiteOf(a.host)
-	return readSignals(a.host, zoneTraffic(snap, a.zone), sites[site], site, srv.cf.Config(), mc.BusyCPU, srv.cfg.WebLogs)
+	return readSignals(a.host, zoneTraffic(snap, a.zone), sites[site], site, srv.cf.Config(), mc.BusyCPUOf(a.host), srv.cfg.WebLogs)
 }
 
 // autoChallenge is the lead copy's minute: for each host with auto set, it

@@ -546,7 +546,9 @@ and obs-beacond takes it down again. It never blocks.
   over about the last minute (the busiest, when several serve it). A
   crawler on slow pages can keep a server pinned while every answer is a
   200, so CPU counts as well as errors; `busy_cpu: 100` leaves only the
-  5xx share. A launch or a link from a big site surges without
+  5xx share. A listed host can set its own `busy_cpu`, which wins: a site
+  in a container capped at half the server's CPUs never takes the server
+  to 85%, so set it below what the cap allows (45 for 4 of 8 CPUs). A launch or a link from a big site surges without
   struggling, so it doesn't count.
   `dry-run` changes nothing: it records in the audit log when it would
   have put it on and why, and again when the readings stop agreeing, and
