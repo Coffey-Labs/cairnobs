@@ -189,7 +189,7 @@ export interface Cloudflare {
 	challenge?: CfChallenge;
 }
 /** Cairn OBS's own Managed Challenge rule (cloudflare.mitigation): the hosts it may go on. */
-export interface CfChallengeHost { host: string; zone: string; paths: string[]; never: string[]; on: boolean; until?: string; offered: boolean; auto?: CfAuto }
+export interface CfChallengeHost { host: string; zone: string; paths: string[]; never: string[]; on: boolean; until?: string; offered: boolean; auto?: CfAuto; busy_cpu?: number }
 export interface CfChallenge { configured: boolean; hosts?: CfChallengeHost[]; lasts_s?: number; calm_s?: number; most_s?: number; agree_for_s?: number; busy_cpu?: number }
 /** One of the readings auto waits on to agree. */
 export interface CfSignal { up: boolean; says: string }

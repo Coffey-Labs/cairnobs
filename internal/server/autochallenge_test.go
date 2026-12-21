@@ -171,6 +171,28 @@ func TestAutoBusyCPUOff(t *testing.T) {
 	}
 }
 
+// A site that can't use its whole server (a capped container) sets its own
+// busy_cpu, and the page says so.
+func TestAutoBusyCPUPerHost(t *testing.T) {
+	a := newAutoFixture(t, cloudflare.AutoDryRun, func(m *cloudflare.Mitigation) {
+		c := m.Hosts["git.example.org"]
+		c.BusyCPU = 45
+		m.Hosts["git.example.org"] = c
+	})
+	a.site.Errors, a.cpu = 0, 60
+	for i := 0; i < recentPoints; i++ {
+		a.report(a.now)
+	}
+	if s := a.srv.hostSignals(autoHost{"git.example.org", "example.org", "dry-run"}, a.snap, a.srv.siteReadings(a.now)); !s.Strain.Up || s.Strain.Says != "node1's CPU 60% (busy from 45%), 0% answered 5xx" {
+		t.Fatalf("own busy_cpu: %+v", s)
+	}
+	h := a.srv.Handler()
+	cookie := post(h, "/auth/dev", "", nil, map[string]string{"X-Beacon": "1"}).Result().Cookies()[0]
+	if body := get(h, "/api/v1/cloudflare", cookie).Body.String(); !strings.Contains(body, `"busy_cpu":45`) || !strings.Contains(body, `"busy_cpu":85`) {
+		t.Fatalf("page: %s", body)
+	}
+}
+
 func TestAutoDryRun(t *testing.T) {
 	a := newAutoFixture(t, cloudflare.AutoDryRun)
 	// Agreeing, but not for agree_for (5m) yet.

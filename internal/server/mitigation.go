@@ -384,6 +384,7 @@ type challengeView struct {
 	Until   *time.Time `json:"until,omitempty"`
 	Offered bool       `json:"offered"`        // an alert names it
 	Auto    *autoView  `json:"auto,omitempty"` // its zone has auto on or in dry run
+	BusyCPU float64    `json:"busy_cpu"`       // its server is struggling from this CPU %
 }
 
 func (srv *Server) challengeViews() map[string]any {
@@ -397,7 +398,7 @@ func (srv *Server) challengeViews() map[string]any {
 	auto := srv.autoViews(snap, time.Now())
 	hosts := []challengeView{}
 	for h, c := range mc.Hosts {
-		v := challengeView{Host: h, Zone: mc.ZoneOf(h, known), Paths: nonNilStrings(c.Paths), Never: c.Never}
+		v := challengeView{Host: h, Zone: mc.ZoneOf(h, known), Paths: nonNilStrings(c.Paths), Never: c.Never, BusyCPU: mc.BusyCPUOf(h)}
 		if r := srv.mit.active(v.Zone, h); r != nil && r.Enabled {
 			v.On, v.Until = true, &r.Until
 		}

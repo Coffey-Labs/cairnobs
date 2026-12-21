@@ -189,6 +189,7 @@ cloudflare:
   #       never: ["/api/", ".git/", "/raw/"]   # programs, not browsers; /.well-known/ is always added
   #     www.example.org:
   #       paths: ["/search"]      # only these paths
+  #       busy_cpu: 45            # its own, for a container capped at 4 of 8 CPUs (default: busy_cpu below)
   #   auto:                       # per zone: dry-run records when it would have gone on, on does it
   #     example.org: dry-run      # Cloudflare surge + the site's log surge + it struggling, all agreeing
   #   agree_for: 5m               # for this long

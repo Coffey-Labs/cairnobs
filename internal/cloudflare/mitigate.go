@@ -40,7 +40,8 @@ type Mitigation struct {
 	AgreeFor time.Duration `yaml:"agree_for"`
 	// BusyCPU is the CPU percent, over about the last minute, at which a
 	// host serving the site counts as struggling even while it answers
-	// without errors; default 85. 100 leaves only the 5xx share.
+	// without errors; default 85. 100 leaves only the 5xx share. A host's
+	// own busy_cpu wins over this one.
 	BusyCPU float64 `yaml:"busy_cpu"`
 }
 
@@ -84,6 +85,19 @@ type MitigationHost struct {
 	// name, as the host page shows it), for auto; default the host's name
 	// with the dots as dashes.
 	Site string `yaml:"site"`
+	// BusyCPU is this host's own busy_cpu, for a site that can't use its whole
+	// server (a container capped at half the CPUs never takes it to 85%);
+	// 0: the one for every host.
+	BusyCPU float64 `yaml:"busy_cpu"`
+}
+
+// BusyCPUOf is the CPU percent at which a listed host's server counts as
+// struggling: its own busy_cpu, else the one for every host.
+func (m Mitigation) BusyCPUOf(host string) float64 {
+	if b := m.Hosts[host].BusyCPU; b > 0 {
+		return b
+	}
+	return m.BusyCPU
 }
 
 // RuleRef is the ref of the one rule obs-beacond keeps in a zone.
@@ -149,6 +163,9 @@ func (m Mitigation) Check() error {
 	for h, c := range m.Hosts {
 		if !hostName.MatchString(h) {
 			return fmt.Errorf("cloudflare.mitigation: %q isn't a host name", h)
+		}
+		if c.BusyCPU < 0 || c.BusyCPU > 100 {
+			return fmt.Errorf("cloudflare.mitigation: %s: busy_cpu (%g) is a percent, up to 100", h, c.BusyCPU)
 		}
 		if c.Zone != "" && !strings.HasSuffix(h, "."+c.Zone) && h != c.Zone {
 			return fmt.Errorf("cloudflare.mitigation: %s isn't in zone %s", h, c.Zone)

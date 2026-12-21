@@ -45,6 +45,11 @@ func TestMitigationSettings(t *testing.T) {
 	if got := m.Expression([]string{"git.example.org", "www.example.org"}); got != want {
 		t.Fatalf("expression:\n got %s\nwant %s", got, want)
 	}
+	// A host's own busy_cpu wins; the others have the one for every host.
+	m.Hosts["www.example.org"] = MitigationHost{Paths: []string{"/search"}, BusyCPU: 45}
+	if err := m.Check(); err != nil || m.BusyCPUOf("www.example.org") != 45 || m.BusyCPUOf("git.example.org") != 85 || m.BusyCPUOf("unlisted.example.org") != 85 {
+		t.Fatalf("busy_cpu per host: %v", err)
+	}
 	if z := m.ZoneOf("git.example.org", []string{"org", "example.org", "other.org"}); z != "example.org" {
 		t.Fatalf("zone: %q", z)
 	}
@@ -57,6 +62,8 @@ func TestMitigationSettings(t *testing.T) {
 		"most < lasts":    {TokenFile: "x", Lasts: 30 * time.Hour, Hosts: map[string]MitigationHost{"a.example.org": {}}},
 		"busy_cpu > 100":  {TokenFile: "x", BusyCPU: 150, Hosts: map[string]MitigationHost{"a.example.org": {}}},
 		"busy_cpu < 0":    {TokenFile: "x", BusyCPU: -1, Hosts: map[string]MitigationHost{"a.example.org": {}}},
+		"host's > 100":    {TokenFile: "x", Hosts: map[string]MitigationHost{"a.example.org": {BusyCPU: 101}}},
+		"host's < 0":      {TokenFile: "x", Hosts: map[string]MitigationHost{"a.example.org": {BusyCPU: -5}}},
 	} {
 		bad.Defaults()
 		if bad.Check() == nil {
