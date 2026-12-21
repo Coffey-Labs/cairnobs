@@ -540,9 +540,14 @@ and obs-beacond takes it down again. It never blocks.
   `surge_factor`) with the host the busiest; the host's own access log,
   sent by an agent on the origin, surges too (`web_logs`' `surge_min` and
   `surge_factor`, summed over every agent that has the site); and the site
-  is failing: the log's 5xx share at `web_logs`' `error_warn_pct`, or
-  Cloudflare's for the zone when most of its 5xx are the host's. A launch
-  or a link from a big site surges without failing, so it doesn't count.
+  is struggling: the log's 5xx share at `web_logs`' `error_warn_pct`, or
+  Cloudflare's for the zone when most of its 5xx are the host's, or a host
+  whose agent sends the site's log at `busy_cpu` (85) percent CPU or more
+  over about the last minute (the busiest, when several serve it). A
+  crawler on slow pages can keep a server pinned while every answer is a
+  200, so CPU counts as well as errors; `busy_cpu: 100` leaves only the
+  5xx share. A launch or a link from a big site surges without
+  struggling, so it doesn't count.
   `dry-run` changes nothing: it records in the audit log when it would
   have put it on and why, and again when the readings stop agreeing, and
   the Cloudflare page shows each host's readings and the last time.

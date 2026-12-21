@@ -190,13 +190,13 @@ export interface Cloudflare {
 }
 /** Cairn OBS's own Managed Challenge rule (cloudflare.mitigation): the hosts it may go on. */
 export interface CfChallengeHost { host: string; zone: string; paths: string[]; never: string[]; on: boolean; until?: string; offered: boolean; auto?: CfAuto }
-export interface CfChallenge { configured: boolean; hosts?: CfChallengeHost[]; lasts_s?: number; calm_s?: number; most_s?: number; agree_for_s?: number }
+export interface CfChallenge { configured: boolean; hosts?: CfChallengeHost[]; lasts_s?: number; calm_s?: number; most_s?: number; agree_for_s?: number; busy_cpu?: number }
 /** One of the readings auto waits on to agree. */
 export interface CfSignal { up: boolean; says: string }
 /** A host's auto setting (cloudflare.mitigation.auto): its readings now and its episode. */
 export interface CfAuto {
 	mode: 'dry-run' | 'on';
-	edge: CfSignal; origin: CfSignal; errors: CfSignal;
+	edge: CfSignal; origin: CfSignal; strain: CfSignal;
 	agree_since?: string; fired?: string; last?: string; last_why?: string; held?: string;
 }
 export interface AkServer { ip: string; alive: boolean; handed_out: boolean; score: number; known: boolean }

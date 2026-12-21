@@ -410,7 +410,7 @@ func (srv *Server) challengeViews() map[string]any {
 	sort.Slice(hosts, func(i, j int) bool { return hosts[i].Host < hosts[j].Host })
 	return map[string]any{"configured": true, "hosts": hosts,
 		"lasts_s": int(mc.Lasts / time.Second), "calm_s": int(mc.Calm / time.Second), "most_s": int(mc.Most / time.Second),
-		"agree_for_s": int(mc.AgreeFor / time.Second)}
+		"agree_for_s": int(mc.AgreeFor / time.Second), "busy_cpu": mc.BusyCPU}
 }
 
 func (srv *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
