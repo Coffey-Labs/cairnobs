@@ -13,22 +13,28 @@ import (
 
 // autoFixture is a zone under a crawler: Cloudflare lets 20× the usual
 // through, most for git.example.org, whose own access log on node1 surges
-// too and answers 10% with 5xx.
+// too and answers 10% with 5xx. node1's CPU is cpu.
 type autoFixture struct {
 	srv  *Server
 	f    *cloudflare.FakeRules
 	snap cloudflare.Snapshot
 	t    *cloudflare.Traffic
 	site *report.WebSite
+	cpu  float64
 	now  time.Time
 }
 
-func newAutoFixture(t *testing.T, mode string) *autoFixture {
+func newAutoFixture(t *testing.T, mode string, opts ...func(*cloudflare.Mitigation)) *autoFixture {
 	now := time.Now()
 	tr := &cloudflare.Traffic{Requests: 20000, Blocked: 300, BlockedDay: 96 * 300, RequestsDay: 96 * 1300,
 		Hosts: []cloudflare.HostCount{{Host: "git.example.org", Count: 18000}}}
 	snap := cloudflare.Snapshot{Checked: now, Zones: []cloudflare.Zone{{Name: "example.org", Traffic: tr}}}
-	srv, f := mitServer(t, snap, func(m *cloudflare.Mitigation) { m.Auto = map[string]string{"example.org": mode} })
+	srv, f := mitServer(t, snap, func(m *cloudflare.Mitigation) {
+		m.Auto = map[string]string{"example.org": mode}
+		for _, o := range opts {
+			o(m)
+		}
+	})
 	a := &autoFixture{srv: srv, f: f, snap: snap, t: tr, now: now,
 		site: &report.WebSite{Name: "git-example-org", File: "/var/log/nginx/git-example-org_access.log", Requests: 18000, Errors: 1800, RequestsDay: 96 * 900, DayMinutes: 24 * 60}}
 	a.report(now)
@@ -37,7 +43,7 @@ func newAutoFixture(t *testing.T, mode string) *autoFixture {
 
 // report has node1's agent send its web logs as they are now.
 func (a *autoFixture) report(at time.Time) {
-	a.srv.store.Put("node1", report.Report{WebLogs: &report.WebLogs{At: at, Sites: []report.WebSite{*a.site}}}, at)
+	a.srv.store.Put("node1", report.Report{CPU: a.cpu, WebLogs: &report.WebLogs{At: at, Sites: []report.WebSite{*a.site}}}, at)
 }
 
 // minute runs the lead's minute at now+d, after a fresh report.
@@ -58,10 +64,10 @@ func actions(ch []change) string {
 func TestAutoSignals(t *testing.T) {
 	a := newAutoFixture(t, cloudflare.AutoDryRun)
 	sig := a.srv.autoViews(a.snap, a.now)["git.example.org"]
-	if !sig.Edge.Up || !sig.Origin.Up || !sig.Errors.Up || sig.Mode != "dry-run" {
+	if !sig.Edge.Up || !sig.Origin.Up || !sig.Strain.Up || sig.Mode != "dry-run" {
 		t.Fatalf("all three: %+v", sig)
 	}
-	if sig.Edge.Says != "19700 let through in 15 minutes, 20× usual, most for git.example.org" || sig.Origin.Says != "18000 requests in 15 minutes, 20× usual" || sig.Errors.Says != "10% answered 5xx (1800)" {
+	if sig.Edge.Says != "19700 let through in 15 minutes, 20× usual, most for git.example.org" || sig.Origin.Says != "18000 requests in 15 minutes, 20× usual" || sig.Strain.Says != "10% answered 5xx (1800); node1's CPU 0%" {
 		t.Fatalf("says: %+v", sig.autoSignals)
 	}
 	// www.example.org is in the zone but not the busiest, and has no log.
@@ -80,7 +86,7 @@ func TestAutoSignals(t *testing.T) {
 	a.site.Name = "elsewhere"
 	a.report(a.now)
 	a.t.Errors, a.t.ErrorHosts = 2000, []cloudflare.HostCount{{Host: "git.example.org", Count: 2000}}
-	if s := a.srv.hostSignals(autoHost{"git.example.org", "example.org", "on"}, a.snap, a.srv.siteReadings(a.now)); !s.Errors.Up || s.Origin.Up {
+	if s := a.srv.hostSignals(autoHost{"git.example.org", "example.org", "on"}, a.snap, a.srv.siteReadings(a.now)); !s.Strain.Up || s.Origin.Up {
 		t.Fatalf("edge 5xx: %+v", s)
 	}
 	// A stale report doesn't count.
@@ -88,6 +94,80 @@ func TestAutoSignals(t *testing.T) {
 	a.report(a.now)
 	if s := a.srv.hostSignals(autoHost{"git.example.org", "example.org", "on"}, a.snap, a.srv.siteReadings(a.now.Add(webLogsFresh))); s.Origin.Up {
 		t.Fatalf("stale: %+v", s)
+	}
+}
+
+// A crawler on slow pages can keep the server pinned while every answer is
+// a 200: a host that serves the site out of CPU counts as struggling.
+func TestAutoBusyCPU(t *testing.T) {
+	a := newAutoFixture(t, cloudflare.AutoDryRun)
+	a.site.Errors = 0
+	signals := func(at time.Time) autoSignals {
+		return a.srv.hostSignals(autoHost{"git.example.org", "example.org", "dry-run"}, a.snap, a.srv.siteReadings(at))
+	}
+	// Busy enough: the readings agree with no 5xx at all.
+	for i := 0; i < recentPoints; i++ {
+		a.cpu = 92
+		a.report(a.now)
+	}
+	if s := signals(a.now); !s.agree() || s.Strain.Says != "node1's CPU 92% (busy from 85%), 0% answered 5xx" {
+		t.Fatalf("busy: %+v", s)
+	}
+	// Not busy enough.
+	for i := 0; i < recentPoints; i++ {
+		a.cpu = 60
+		a.report(a.now)
+	}
+	if s := signals(a.now); s.Strain.Up || s.Strain.Says != "0% answered 5xx; node1's CPU 60%" {
+		t.Fatalf("60%%: %+v", s)
+	}
+	// One busy report in the last minute isn't the minute: 60, 60, 60, 99 is 70.
+	a.cpu = 99
+	a.report(a.now)
+	if s := signals(a.now); s.Strain.Up {
+		t.Fatalf("spike: %+v", s)
+	}
+	// Of the hosts that serve the site, the busiest counts.
+	for i := 0; i < recentPoints; i++ {
+		a.srv.store.Put("node2", report.Report{CPU: 97, WebLogs: &report.WebLogs{At: a.now, Sites: []report.WebSite{{Name: "git-example-org", Requests: 10, RequestsDay: 96 * 10, DayMinutes: 24 * 60}}}}, a.now)
+	}
+	if s := signals(a.now); !s.Strain.Up || !strings.HasPrefix(s.Strain.Says, "node2's CPU 97%") {
+		t.Fatalf("two hosts: %+v", s)
+	}
+	// A busy host that doesn't serve the site doesn't count.
+	a.srv.store.Remove("node2")
+	a.srv.store.Put("node3", report.Report{CPU: 100}, a.now)
+	if s := signals(a.now); s.Strain.Up {
+		t.Fatalf("other host: %+v", s)
+	}
+	// Busy without the surges is a busy machine, not a crawler.
+	for i := 0; i < recentPoints; i++ {
+		a.cpu = 95
+		a.report(a.now)
+	}
+	a.t.Requests, a.site.Requests = 1300, 900
+	a.report(a.now)
+	if s := signals(a.now); !s.Strain.Up || s.Edge.Up || s.Origin.Up || s.agree() {
+		t.Fatalf("no surge: %+v", s)
+	}
+	// In the dry run it records why after agree_for, like the 5xx share.
+	a.t.Requests, a.site.Requests = 20000, 18000
+	a.minute(0)
+	ch := a.minute(5 * time.Minute)
+	if actions(ch) != "dry run: would have put a Cloudflare challenge on" || !strings.HasSuffix(ch[0].detail, "node1's CPU 95% (busy from 85%), 0% answered 5xx") {
+		t.Fatalf("dry run: %+v", ch)
+	}
+}
+
+// busy_cpu: 100 leaves only the 5xx share.
+func TestAutoBusyCPUOff(t *testing.T) {
+	a := newAutoFixture(t, cloudflare.AutoDryRun, func(m *cloudflare.Mitigation) { m.BusyCPU = 100 })
+	a.site.Errors, a.cpu = 0, 100
+	for i := 0; i < recentPoints; i++ {
+		a.report(a.now)
+	}
+	if s := a.srv.hostSignals(autoHost{"git.example.org", "example.org", "dry-run"}, a.snap, a.srv.siteReadings(a.now)); s.Strain.Up {
+		t.Fatalf("off: %+v", s)
 	}
 }
 
@@ -118,7 +198,7 @@ func TestAutoDryRun(t *testing.T) {
 	// The page carries it.
 	h := a.srv.Handler()
 	cookie := post(h, "/auth/dev", "", nil, map[string]string{"X-Beacon": "1"}).Result().Cookies()[0]
-	if body := get(h, "/api/v1/cloudflare", cookie).Body.String(); !strings.Contains(body, `"auto":{"mode":"dry-run","edge":{"up":true`) || !strings.Contains(body, `"agree_for_s":300`) {
+	if body := get(h, "/api/v1/cloudflare", cookie).Body.String(); !strings.Contains(body, `"auto":{"mode":"dry-run","edge":{"up":true`) || !strings.Contains(body, `"agree_for_s":300`) || !strings.Contains(body, `"busy_cpu":85`) || !strings.Contains(body, `"strain":{"up":true`) {
 		t.Fatalf("page: %s", body)
 	}
 	// The episode ends: said once, and the last one stays on the page.

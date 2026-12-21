@@ -158,7 +158,7 @@
 											{#if h.auto}
 												<div><b>{h.auto.mode === 'on' ? 'On' : 'Dry run'}</b>{' · '}{autoWord(h.auto)}</div>
 												<div class="sig">
-													{#each [['Cloudflare surge', h.auto.edge], ['Its log surge', h.auto.origin], ['5xx', h.auto.errors]] as [name, s] (name)}
+													{#each [['Cloudflare surge', h.auto.edge], ['Its log surge', h.auto.origin], ['Struggling', h.auto.strain]] as [name, s] (name)}
 														{@const sg = s as CfSignal}
 														<span class:up={sg.up} title={sg.says}>{sg.up ? '●' : '○'} {name}</span>
 													{/each}
@@ -183,7 +183,7 @@
 					</table>
 				</div>
 			</Panel>
-			<p class="foot-note">A Managed Challenge, never a block, in Cloudflare's custom rules as one rule per zone with the ref cairnobs_mitigation; your own rules are left as they are. It stays on {duration(ch.lasts_s ?? 0)}, is renewed while blocked requests stay high (up to {duration(ch.most_s ?? 0)} in all), and comes down after {duration(ch.calm_s ?? 0)} back to normal. Only admins can put it on or take it down.{#if anyAuto}{' '}By itself, it goes on when Cloudflare sees the zone surge with the host the busiest, the site's own access log surges too, and the site answers with 5xx, all three for {duration(ch.agree_for_s ?? 0)}; in a dry run it only records when it would have, in the audit log and here. Taken down by an admin, it stays off for that host until its traffic is normal again.{/if}</p>
+			<p class="foot-note">A Managed Challenge, never a block, in Cloudflare's custom rules as one rule per zone with the ref cairnobs_mitigation; your own rules are left as they are. It stays on {duration(ch.lasts_s ?? 0)}, is renewed while blocked requests stay high (up to {duration(ch.most_s ?? 0)} in all), and comes down after {duration(ch.calm_s ?? 0)} back to normal. Only admins can put it on or take it down.{#if anyAuto}{' '}By itself, it goes on when Cloudflare sees the zone surge with the host the busiest, the site's own access log surges too, and the site is struggling (answering with 5xx{#if (ch.busy_cpu ?? 85) < 100}, or a server behind it at {ch.busy_cpu ?? 85}% CPU or more{/if}), all three for {duration(ch.agree_for_s ?? 0)}; in a dry run it only records when it would have, in the audit log and here. Taken down by an admin, it stays off for that host until its traffic is normal again.{/if}</p>
 		</div>
 	{/if}
 

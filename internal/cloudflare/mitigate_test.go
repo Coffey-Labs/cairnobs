@@ -37,7 +37,7 @@ func TestMitigationSettings(t *testing.T) {
 	if err := m.Check(); err != nil {
 		t.Fatal(err)
 	}
-	if m.Lasts != 6*time.Hour || m.Calm != time.Hour || m.Most != 24*time.Hour {
+	if m.Lasts != 6*time.Hour || m.Calm != time.Hour || m.Most != 24*time.Hour || m.BusyCPU != 85 {
 		t.Fatalf("defaults: %+v", m)
 	}
 	want := `(http.host eq "git.example.org" and not (http.request.uri.path contains "/api/" or http.request.uri.path contains ".git/" or http.request.uri.path contains "/raw/" or http.request.uri.path contains "/.well-known/"))` +
@@ -55,6 +55,8 @@ func TestMitigationSettings(t *testing.T) {
 		"not a host":      {TokenFile: "x", Hosts: map[string]MitigationHost{"a b": {}}},
 		"wrong zone":      {TokenFile: "x", Hosts: map[string]MitigationHost{"a.example.org": {Zone: "other.org"}}},
 		"most < lasts":    {TokenFile: "x", Lasts: 30 * time.Hour, Hosts: map[string]MitigationHost{"a.example.org": {}}},
+		"busy_cpu > 100":  {TokenFile: "x", BusyCPU: 150, Hosts: map[string]MitigationHost{"a.example.org": {}}},
+		"busy_cpu < 0":    {TokenFile: "x", BusyCPU: -1, Hosts: map[string]MitigationHost{"a.example.org": {}}},
 	} {
 		bad.Defaults()
 		if bad.Check() == nil {

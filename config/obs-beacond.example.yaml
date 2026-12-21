@@ -190,5 +190,6 @@ cloudflare:
   #     www.example.org:
   #       paths: ["/search"]      # only these paths
   #   auto:                       # per zone: dry-run records when it would have gone on, on does it
-  #     example.org: dry-run      # Cloudflare surge + the site's log surge + its 5xx share, all agreeing
+  #     example.org: dry-run      # Cloudflare surge + the site's log surge + it struggling, all agreeing
   #   agree_for: 5m               # for this long
+  #   busy_cpu: 85                # struggling: 5xx, or a server for the site at this CPU % (100: 5xx only)

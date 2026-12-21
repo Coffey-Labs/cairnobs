@@ -33,11 +33,15 @@ type Mitigation struct {
 	// Auto lets the challenge go on by itself, per zone (cairnobs #94):
 	// "dry-run" only records when it would have, "on" does it; "off", or a
 	// zone left out, never does. It goes on when the zone's surge, the
-	// site's surge in its own access log and its 5xx share all agree for
-	// AgreeFor.
+	// site's surge in its own access log and the site struggling (its 5xx
+	// share, or a host that serves it out of CPU) all agree for AgreeFor.
 	Auto map[string]string `yaml:"auto"`
 	// AgreeFor is how long the three must agree; default 5m.
 	AgreeFor time.Duration `yaml:"agree_for"`
+	// BusyCPU is the CPU percent, over about the last minute, at which a
+	// host serving the site counts as struggling even while it answers
+	// without errors; default 85. 100 leaves only the 5xx share.
+	BusyCPU float64 `yaml:"busy_cpu"`
 }
 
 // Auto modes.
@@ -99,6 +103,9 @@ func (m *Mitigation) Defaults() {
 	if m.AgreeFor == 0 {
 		m.AgreeFor = 5 * time.Minute
 	}
+	if m.BusyCPU == 0 {
+		m.BusyCPU = 85
+	}
 	for h, c := range m.Hosts {
 		if c.Never == nil {
 			c.Never = []string{"/api/"}
@@ -135,6 +142,9 @@ func (m Mitigation) Check() error {
 	}
 	if m.AgreeFor < 0 {
 		return errors.New("cloudflare.mitigation: agree_for can't be negative")
+	}
+	if m.BusyCPU < 0 || m.BusyCPU > 100 {
+		return fmt.Errorf("cloudflare.mitigation: busy_cpu (%g) is a percent, up to 100", m.BusyCPU)
 	}
 	for h, c := range m.Hosts {
 		if !hostName.MatchString(h) {

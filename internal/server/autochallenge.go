@@ -16,8 +16,9 @@ import (
 // The challenge going on by itself (cairnobs #94). A launch or a link from a
 // big site looks a lot like a crawler, so it waits for three readings to
 // agree: Cloudflare sees the zone surge with the host the busiest, the
-// site's own access log sees it surge too, and the site is failing (its 5xx
-// share). In dry-run it only records when it would have; on, it puts the
+// site's own access log sees it surge too, and the site is struggling: its
+// 5xx share is up, or a host that serves it is out of CPU (a crawler on
+// slow pages can keep a server pinned while every answer is a 200). In dry-run it only records when it would have; on, it puts the
 // challenge on, and everything else is step one's: renewal, removal, the
 // alert, and an admin taking it down at any time. A host an admin took it
 // down from stays off until its traffic is normal again.
@@ -32,15 +33,15 @@ type signal struct {
 type autoSignals struct {
 	Edge   signal `json:"edge"`   // Cloudflare: the zone's surge, with the host the busiest
 	Origin signal `json:"origin"` // the site's own access log
-	Errors signal `json:"errors"` // the site's 5xx share
+	Strain signal `json:"strain"` // the site struggling: its 5xx share, or a host serving it out of CPU
 }
 
-func (s autoSignals) agree() bool { return s.Edge.Up && s.Origin.Up && s.Errors.Up }
-func (s autoSignals) any() bool   { return s.Edge.Up || s.Origin.Up || s.Errors.Up }
+func (s autoSignals) agree() bool { return s.Edge.Up && s.Origin.Up && s.Strain.Up }
+func (s autoSignals) any() bool   { return s.Edge.Up || s.Origin.Up || s.Strain.Up }
 
 // why is the readings in one line, for the audit log.
 func (s autoSignals) why() string {
-	return fmt.Sprintf("Cloudflare: %s; its log: %s; %s", s.Edge.Says, s.Origin.Says, s.Errors.Says)
+	return fmt.Sprintf("Cloudflare: %s; its log: %s; %s", s.Edge.Says, s.Origin.Says, s.Strain.Says)
 }
 
 // autoState is a host's episode, kept in the database so the next lead copy
@@ -122,6 +123,25 @@ type siteReading struct {
 	requests, errors int
 	usual            float64 // per 15 minutes the day before; 0: not watched long enough
 	hosts            []string
+	cpu              float64 // the busiest of those hosts' CPU over about the last minute
+	cpuHost          string  // which host that is; "" before any of them reported CPU
+}
+
+// recentPoints is how many of a host's latest CPU points make "about the
+// last minute": four at the default 15 s interval.
+const recentPoints = 4
+
+// recentCPU is the mean of a host's last few CPU points; ok is false
+// before it has any.
+func recentCPU(points []float64) (pct float64, ok bool) {
+	if len(points) == 0 {
+		return 0, false
+	}
+	last := points[max(0, len(points)-recentPoints):]
+	for _, v := range last {
+		pct += v
+	}
+	return pct / float64(len(last)), true
 }
 
 // siteReadings sums every host's fresh web logs by site name.
@@ -143,14 +163,18 @@ func (srv *Server) siteReadings(now time.Time) map[string]*siteReading {
 				r.usual += float64(s.RequestsDay) / (float64(s.DayMinutes) / weblog.Window)
 			}
 			r.hosts = append(r.hosts, h.name)
+			if pct, ok := recentCPU(h.cpu); ok && (r.cpuHost == "" || pct > r.cpu) {
+				r.cpu, r.cpuHost = pct, h.name
+			}
 		}
 	}
 	return out
 }
 
 // readSignals judges host's three readings. A host whose site no agent's
-// logs carry never has the origin or the log's 5xx signal up.
-func readSignals(host string, t *cloudflare.Traffic, site *siteReading, siteName string, cf cloudflare.Config, th weblog.Thresholds) autoSignals {
+// logs carry never has the origin signal up, and only Cloudflare's 5xx
+// share can say it's struggling: which host's CPU to read comes from the logs.
+func readSignals(host string, t *cloudflare.Traffic, site *siteReading, siteName string, cf cloudflare.Config, busyCPU float64, th weblog.Thresholds) autoSignals {
 	th = th.WithDefaults()
 	var s autoSignals
 	switch {
@@ -183,8 +207,9 @@ func readSignals(host string, t *cloudflare.Traffic, site *siteReading, siteName
 	default:
 		s.Origin = signal{true, fmt.Sprintf("%d requests in 15 minutes, %s usual", site.requests, times(float64(site.requests)/site.usual))}
 	}
-	// Failing: the site's own 5xx share, or Cloudflare's for the zone when
-	// the host has most of its 5xx (no agent on the origin, say).
+	// Struggling: the site's own 5xx share, or Cloudflare's for the zone
+	// when the host has most of its 5xx (no agent on the origin, say), or a
+	// host that serves it out of CPU while it still answers.
 	var logPct, edgePct float64
 	if site != nil && site.requests > 0 {
 		logPct = 100 * float64(site.errors) / float64(site.requests)
@@ -192,15 +217,22 @@ func readSignals(host string, t *cloudflare.Traffic, site *siteReading, siteName
 	if t != nil && t.Requests > 0 && len(t.ErrorHosts) > 0 && t.ErrorHosts[0].Host == host {
 		edgePct = 100 * float64(t.Errors) / float64(t.Requests)
 	}
+	busy := site != nil && site.cpuHost != "" && busyCPU < 100 && site.cpu >= busyCPU
+	cpu := ""
+	if site != nil && site.cpuHost != "" {
+		cpu = fmt.Sprintf("; %s's CPU %.0f%%", site.cpuHost, site.cpu)
+	}
 	switch {
 	case site != nil && site.errors >= th.ErrorMin && logPct >= th.ErrorWarnPct:
-		s.Errors = signal{true, fmt.Sprintf("%.0f%% answered 5xx (%d)", logPct, site.errors)}
+		s.Strain = signal{true, fmt.Sprintf("%.0f%% answered 5xx (%d)%s", logPct, site.errors, cpu)}
 	case t != nil && edgePct > 0 && t.Errors >= cf.ErrorMin && edgePct >= cf.ErrorWarnPct:
-		s.Errors = signal{true, fmt.Sprintf("%.0f%% answered 5xx at Cloudflare, most for %s", edgePct, host)}
+		s.Strain = signal{true, fmt.Sprintf("%.0f%% answered 5xx at Cloudflare, most for %s%s", edgePct, host, cpu)}
+	case busy:
+		s.Strain = signal{true, fmt.Sprintf("%s's CPU %.0f%% (busy from %.0f%%), %.0f%% answered 5xx", site.cpuHost, site.cpu, busyCPU, logPct)}
 	case site != nil:
-		s.Errors.Says = fmt.Sprintf("%.0f%% answered 5xx", logPct)
+		s.Strain.Says = fmt.Sprintf("%.0f%% answered 5xx%s", logPct, cpu)
 	default:
-		s.Errors.Says = fmt.Sprintf("%.0f%% answered 5xx at Cloudflare", edgePct)
+		s.Strain.Says = fmt.Sprintf("%.0f%% answered 5xx at Cloudflare", edgePct)
 	}
 	return s
 }
@@ -226,8 +258,9 @@ func (srv *Server) autoHosts(snap cloudflare.Snapshot) []autoHost {
 
 // hostSignals reads one host's signals from what this copy has now.
 func (srv *Server) hostSignals(a autoHost, snap cloudflare.Snapshot, sites map[string]*siteReading) autoSignals {
-	site := srv.mit.ed.Config().SiteOf(a.host)
-	return readSignals(a.host, zoneTraffic(snap, a.zone), sites[site], site, srv.cf.Config(), srv.cfg.WebLogs)
+	mc := srv.mit.ed.Config()
+	site := mc.SiteOf(a.host)
+	return readSignals(a.host, zoneTraffic(snap, a.zone), sites[site], site, srv.cf.Config(), mc.BusyCPU, srv.cfg.WebLogs)
 }
 
 // autoChallenge is the lead copy's minute: for each host with auto set, it
